@@ -1346,7 +1346,7 @@ export default function App() {
         <Rules />
       </Modal>
 
-      <Modal open={dialog === 'hints'} title="Hints" onClose={closeDialog}>
+      <Modal open={dialog === 'hints'} title="Hints" onClose={closeDialog} done="Back to the board">
         {active && <HintGrid grid={hintGrid(active.puzzle, new Set(active.found))} />}
       </Modal>
 
