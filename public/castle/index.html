@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Castle's Gammon Salmon</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<style>
+  /* Fredoka (SIL Open Font License), hosted here */
+  @font-face { font-family: 'Fredoka'; font-weight: 300 700; font-display: swap; src: url(fredoka.woff2) format('woff2'); }
+  :root {
+    --sun: #ffd400;
+    --butter: #fff4c4;
+    --honey: #f5b700;
+    --mustard: #c99700;
+    --wood: #8a5a00;
+    --ink: #3b2a00;
+    --salmon: #fa8072;
+    --salmon-dk: #b34a3c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(circle at 30% 10%, #fffbe0 0%, #ffe680 45%, #ffcc1a 100%) fixed;
+  }
+  button { font-family: inherit; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  header.title { text-align: center; padding: 10px 0 4px; }
+  header.title h1 {
+    margin: 0; font-size: clamp(2rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: 1px;
+    color: var(--ink); text-shadow: 3px 3px 0 var(--sun), 6px 6px 0 rgba(138,90,0,.25);
+  }
+  header.title h1 .fish { display: inline-block; animation: swim 3s ease-in-out infinite; }
+  header.title p { margin: 4px 0 0; font-size: 1.1rem; opacity: .8; }
+  @keyframes swim { 0%,100% { transform: translateX(0) rotate(-6deg); } 50% { transform: translateX(10px) rotate(6deg); } }
+
+  /* opponent select */
+  .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 18px; }
+  .card {
+    background: var(--butter); border: 4px solid var(--wood); border-radius: 18px; padding: 14px;
+    cursor: pointer; transition: transform .12s, box-shadow .12s; box-shadow: 0 6px 0 var(--wood);
+    display: flex; flex-direction: column; gap: 6px; text-align: left; color: var(--ink);
+  }
+  .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: 0 9px 0 var(--wood); outline: none; }
+  .card:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--wood); }
+  .card .face { font-size: 3rem; line-height: 1; }
+  .card .name { font-size: 1.25rem; font-weight: 700; }
+  .card .tier { font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--salmon-dk); }
+  .card .bio { font-size: .95rem; opacity: .85; flex: 1; }
+  .card .meter { font-size: 1.05rem; letter-spacing: 2px; }
+  .card .rec { font-size: .85rem; opacity: .75; }
+  .card.boss { background: linear-gradient(135deg, #fff4c4, #ffd1c7); border-color: var(--salmon-dk); box-shadow: 0 6px 0 var(--salmon-dk); }
+  .card.boss:hover { box-shadow: 0 9px 0 var(--salmon-dk); }
+  .howto { margin: 22px auto 0; max-width: 760px; background: rgba(255,244,196,.7); border: 3px dashed var(--mustard); border-radius: 14px; padding: 12px 18px; font-size: .95rem; }
+  .howto summary { cursor: pointer; font-weight: 700; }
+
+  /* game */
+  #game { display: none; }
+  .topbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .opp { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 260px; }
+  .opp .face { font-size: 3.2rem; line-height: 1; }
+  .opp .who { font-weight: 700; font-size: 1.2rem; }
+  .bubble {
+    position: relative; background: #fff; border: 3px solid var(--wood); border-radius: 16px; padding: 8px 12px;
+    font-size: 1rem; max-width: 520px; min-height: 2.4em;
+  }
+  .bubble:before { content: ''; position: absolute; left: -12px; top: 14px; border: 8px solid transparent; border-right-color: var(--wood); }
+  .btn {
+    background: var(--sun); border: 3px solid var(--wood); color: var(--ink); font-weight: 700; font-size: 1.05rem;
+    padding: 9px 18px; border-radius: 12px; cursor: pointer; box-shadow: 0 4px 0 var(--wood);
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--wood); }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: 0 4px 0 var(--wood); }
+  .btn.ghost { background: var(--butter); }
+  .btn.salmon { background: var(--salmon); }
+  .boardwrap { margin-top: 12px; position: relative; }
+  svg#board { width: 100%; height: auto; display: block; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .controls { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+  .status { text-align: center; font-weight: 600; margin-top: 8px; min-height: 1.4em; }
+  .pips { display: flex; justify-content: space-between; font-size: .95rem; margin-top: 6px; opacity: .85; }
+
+  .modal { position: fixed; inset: 0; background: rgba(59,42,0,.45); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal .box { background: var(--butter); border: 5px solid var(--wood); border-radius: 22px; padding: 22px 26px; max-width: 440px; text-align: center; box-shadow: 0 10px 0 var(--wood); }
+  .modal h2 { margin: 0 0 6px; font-size: 2rem; }
+  .modal .big { font-size: 4rem; }
+  .modal .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+
+  .pt { cursor: pointer; }
+  @keyframes rollin { 0% { transform: rotate(-200deg) scale(.4); opacity: 0; } 100% { transform: rotate(0) scale(1); opacity: 1; } }
+  .die { animation: rollin .35s ease-out; transform-box: fill-box; transform-origin: center; }
+  body.playing header.title h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); }
+  body.playing header.title p { display: none; }
+  @media (max-width: 600px) { .opp .face { font-size: 2.4rem; } .bubble { font-size: .9rem; } #menuBtn { padding: 6px 12px; font-size: .9rem; } .wrap { padding: 10px; } }
+  .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← Dpiyf</a>
+  <header class="title">
+    <h1>Castle's Gammon <span class="fish">🐟</span> Salmon</h1>
+    <p>Backgammon against a gang of eccentrics. Some are hopeless. One is a legend.</p>
+  </header>
+
+  <section id="menu">
+    <div class="roster" id="roster"></div>
+    <details class="howto">
+      <summary>How to play</summary>
+      <p>You're the <b>yellow</b> checkers and you move counter-clockwise toward your home in the bottom-right. The salmon-coloured checkers belong to your opponent.</p>
+      <ul>
+        <li>Press <b>Roll</b>. Tap one of your checkers to pick it up, then tap a glowing point to move it. Each die is one move; doubles give you four.</li>
+        <li>Landing on a single enemy checker (a blot) hits it to the bar. Checkers on the bar must come back in before anything else moves.</li>
+        <li>Once all 15 of your checkers are home, you can bear them off. First to bear off all 15 wins.</li>
+        <li>Win before your opponent bears off any checkers and it's a <b>gammon</b> (2 points). If they still have a checker on the bar or in your home, it's a <b>backgammon</b> (3 points).</li>
+        <li>You have to use as many dice as you can. If you can only use one, you have to use the bigger one. The game only lets you make legal moves.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="game">
+    <div class="topbar">
+      <div class="opp">
+        <div class="face" id="oppFace">🐶</div>
+        <div>
+          <div class="who" id="oppName">Opponent</div>
+          <div class="bubble" id="bubble">…</div>
+        </div>
+      </div>
+      <button class="btn ghost" id="menuBtn">↩ Opponents</button>
+    </div>
+    <div class="boardwrap"><svg id="board" viewBox="0 0 1000 680" aria-label="Backgammon board"></svg></div>
+    <div class="pips"><span id="pipYou"></span><span id="pipOpp"></span></div>
+    <div class="status" id="status"></div>
+    <div class="controls">
+      <button class="btn" id="rollBtn">🎲 Roll</button>
+      <button class="btn ghost" id="undoBtn">↶ Undo</button>
+      <button class="btn salmon" id="doneBtn">✔ End turn</button>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="modal"><div class="box">
+  <div class="big" id="mFace">🏆</div>
+  <h2 id="mTitle">You win!</h2>
+  <div id="mText"></div>
+  <div class="row">
+    <button class="btn" id="againBtn">Rematch</button>
+    <button class="btn ghost" id="pickBtn">Pick opponent</button>
+  </div>
+</div></div>
+
+<script src="engine.js"></script>
+<script src="net.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
