@@ -8,31 +8,31 @@
   // ---------------- The roster ----------------
   const BOTS = [
     {
-      id: 'waffles', face: '🐶', name: 'Sir Waffles', tier: 'Hilariously easy', level: 1,
-      bio: 'A corgi in a tiny crown. He pushes checkers with his nose and hopes for the best.',
+      id: 'waffles', face: '🐶', name: 'Obii', tier: 'Hilariously easy', level: 1,
+      bio: 'A very good dog in a tiny crown. Pushes checkers around with a nose and hopes for the best.',
       strat: S.random,
       lines: {
-        intro: ['Bork! (He has knocked the dice off the table.)', '*sniffs the board suspiciously*', 'Sir Waffles wags. He does not know the rules. He does not care.'],
-        hitYou: ['BORK BORK! (He seems as surprised as you are.)', '*accidentally hits you, then chases his tail in celebration*'],
+        intro: ['Bork! (Obii has knocked the dice off the table.)', '*sniffs the board suspiciously*', 'Obii wags. Obii does not know the rules. Obii does not care.'],
+        hitYou: ['BORK BORK! (Obii seems as surprised as you are.)', '*accidentally hits you, then does a celebratory tail chase*'],
         gotHit: ['*whimpers, then immediately forgets about it*', 'Bork? :('],
         doubles: ['*zoomies*', 'BORK x4!'],
-        win: ['Sir Waffles has won?! He is being given a treat. You are not.'],
+        win: ['Obii has won?! Obii is getting a treat. You are not.'],
         lose: ['*rolls over for belly rubs* Good game, human.', 'Bork. (Translation: rematch, but with snacks.)'],
         think: ['*chewing on a checker*', '*staring at a butterfly*']
       }
     },
     {
-      id: 'barnacle', face: '🦜', name: 'Captain Barnacle', tier: 'Very easy', level: 2,
-      bio: 'A parrot who has plundered every checker he ever saw and planned none of it. Hits first, thinks never.',
+      id: 'barnacle', face: '🦜', name: 'Roy', tier: 'Very easy', level: 2,
+      bio: 'A pirate parrot who has plundered every checker in sight and planned none of it. Hits first, thinks never.',
       strat: S.hitter,
       lines: {
         intro: ['SQUAWK! Prepare to be boarded!', 'Arr, I smell blots on the horizon!'],
         hitYou: ['SQUAWK! Walk the plank, ye landlubber!', 'Har har! To the bar with ye!', 'Plunder! PLUNDER!'],
         gotHit: ['Mutiny! MUTINY!', 'Shiver me feathers!'],
         doubles: ['Doubles! Fire all cannons!', 'A double broadside!'],
-        win: ['The seas belong to Captain Barnacle! Pieces of eight! Pieces of eight!'],
+        win: ['The seas belong to Roy! Pieces of eight! Pieces of eight!'],
         lose: ['Scuttled... I be needin\' a cracker.', 'Ye fight like a seagull. A clever seagull. Arr.'],
-        think: ['*polishing his tiny hook*', 'Which one can I hit, which one can I hit...']
+        think: ['*polishing a tiny hook*', 'Which one can I hit, which one can I hit...']
       }
     },
     {
@@ -92,8 +92,8 @@
       }
     },
     {
-      id: 'salmon', face: '🐟', name: 'The Gammon Salmon', tier: 'World famous', level: 7, boss: true,
-      bio: 'Legend of the river circuit. Swims upstream through every position, looking two moves ahead. Almost unbeatable.',
+      id: 'salmon', face: '🐟', name: 'Ray', tier: 'World famous', level: 7, boss: true,
+      bio: 'The world-famous Gammon Salmon. Legend of the river circuit. Swims upstream through every position, looking two moves ahead. Almost unbeatable.',
       strat: S.netDeep(10),
       lines: {
         intro: ['Ah. A challenger swims into my river.', 'I have played on every riverbank in the world. Show me what you have.', 'Castle sends another one. How lovely.'],
@@ -101,7 +101,7 @@
         gotHit: ['A lucky cast, angler.', 'Hm. You have teeth.'],
         doubles: ['The river provides.', 'Upstream, double time.'],
         win: ['Every salmon returns to where it began, and so do you: back to the start. Good game.', 'Gammon. Salmon. Gammon Salmon.'],
-        lose: ['…Impossible. You have beaten the Gammon Salmon. Castle will hear of this.', 'I bow my fins to you. Truly remarkable.'],
+        lose: ['…Impossible. You have beaten Ray, the Gammon Salmon. Castle will hear of this.', 'I bow my fins to you. Truly remarkable.'],
         think: ['*swims in a slow circle*', '*peers two moves into the future*', 'Hmmmm.']
       }
     }
