@@ -135,6 +135,7 @@
   let bot = null, pos = null, phase = 'idle';
   let dice = [], plays = [], prefix = [], selected = null, usedDice = [], openingDice = null;
   let busy = false, gid = 0, lastBotMove = null;
+  let botArrows = [], botMoveText = [], doubles = [0, 0], mover = null, shownDice = '';
   // run a callback later, but only if we're still in the same game
   function later(fn, ms) { const g = gid; setTimeout(() => { if (g === gid) fn(); }, ms); }
 
@@ -145,7 +146,7 @@
   function status(t) { $('status').textContent = t; }
 
   function startGame(b) {
-    bot = b; gid++; busy = false; lastBotMove = null; openingDice = null;
+    bot = b; gid++; busy = false; lastBotMove = null; openingDice = null; botArrows = []; botMoveText = []; doubles = [0, 0]; mover = null;
     document.body.classList.add('playing');
     $('menu').style.display = 'none'; $('game').style.display = 'block'; $('modal').style.display = 'none';
     $('oppFace').textContent = b.face; $('oppName').textContent = b.name;
@@ -157,7 +158,16 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  const roll = () => 1 + Math.floor(Math.random() * 6);
+  // Fair dice from the browser's cryptographic random generator (same source for you and the bots;
+  // the bots never see a roll before it happens).
+  function roll() {
+    if (window.crypto && crypto.getRandomValues) {
+      const a = new Uint8Array(1);
+      do { crypto.getRandomValues(a); } while (a[0] >= 252); // 252 = 6 * 42, keeps every face equally likely
+      return 1 + (a[0] % 6);
+    }
+    return 1 + Math.floor(Math.random() * 6);
+  }
 
   function onRoll() {
     if (busy) return;
@@ -171,7 +181,7 @@
       } else {
         status(`You rolled ${a}, ${bot.name} rolled ${c}. ${bot.name} goes first.`);
         phase = 'bot'; updateButtons(); render();
-        later(() => botTurn([c, a]), 1100);
+        later(() => botTurn([c, a], true), 1100);
       }
       return;
     }
@@ -181,6 +191,7 @@
   function beginHumanTurn(d) {
     openingDice = null;
     dice = d; usedDice = [];
+    if (d[0] === d[1]) doubles[0]++;
     plays = E.legalPlays(pos, d[0], d[1], false);
     prefix = []; selected = null;
     phase = 'human-move';
@@ -228,7 +239,7 @@
   }
 
   function doStep(m) {
-    const before = curPos();
+    botArrows = []; lastBotMove = null;
     prefix.push(m);
     selected = null;
     if (m.hit) say('gotHit');
@@ -257,9 +268,11 @@
     later(() => botTurn([roll(), roll()]), 500);
   }
 
-  function botTurn(d) {
+  function botTurn(d, fromOpening) {
     if (phase !== 'bot') return;
     dice = d.slice(); usedDice = [];
+    if (d[0] === d[1] && !fromOpening) doubles[1]++;
+    botArrows = []; botMoveText = []; lastBotMove = null;
     const bs = E.flip(pos);
     say('think');
     status(`${bot.name} rolled ${d[0]}-${d[1]}${d[0] === d[1] ? ' (doubles)' : ''}…`);
@@ -269,7 +282,7 @@
     later(() => {
       const play = E.chooseBotPlay(bot.strat, bs, d[0], d[1]);
       const elapsed = performance.now() - thinkStart;
-      const delay = Math.max(0, 700 - elapsed);
+      const delay = Math.max(0, 1000 - elapsed);
       later(() => animateBot(bs, play, 0), delay);
     }, 60);
   }
@@ -284,18 +297,47 @@
     if (i >= play.moves.length) { toHuman(); return; }
     const m = play.moves[i];
     const r = E.applyStep(bs, m.f, m.t);
-    usedDice.push(m.d);
-    if (r.hit) say('hitYou');
-    pos = E.flip(r.s);
-    lastBotMove = { f: m.f === 25 ? 'bbar' : 25 - m.f, t: m.t === 0 ? 'boff' : 25 - m.t };
-    render();
-    if (E.winner(r.s) === 0) { later(() => endGame(false), 500); return; }
-    later(() => animateBot(r.s, play, i + 1), 520);
+    const fs = m.f === 25 ? 'bbar' : 25 - m.f, ts = m.t === 0 ? 'boff' : 25 - m.t;
+    const a = spotXY(pos, fs, false), z = spotXY(pos, ts, true);
+    // draw the board without the moving checker, then slide it across
+    const temp = E.clone(pos);
+    if (fs === 'bbar') temp.bar[1]--; else temp.b[fs]++;
+    mover = { x: a[0], y: a[1] };
+    render(temp);
+    const t0 = performance.now(), DUR = 480, g = gid;
+    const step = now => {
+      if (g !== gid) return;
+      const k = Math.min(1, (now - t0) / DUR), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const el = document.getElementById('mover');
+      if (el) el.setAttribute('transform', `translate(${a[0] + (z[0] - a[0]) * e} ${a[1] + (z[1] - a[1]) * e})`);
+      if (k < 1) { requestAnimationFrame(step); return; }
+      mover = null;
+      usedDice.push(m.d);
+      if (r.hit) { say('hitYou'); status(`${bot.name} hit you! 💥`); }
+      pos = E.flip(r.s);
+      lastBotMove = { f: fs, t: ts };
+      botArrows.push([a[0], a[1], z[0], z[1]]);
+      botMoveText.push(`${fs === 'bbar' ? 'bar' : fs}→${ts === 'boff' ? 'off' : ts}${r.hit ? ' (hit!)' : ''}`);
+      render();
+      if (E.winner(r.s) === 0) { later(() => endGame(false), 500); return; }
+      later(() => animateBot(r.s, play, i + 1), 380);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // Where a checker sits (or will land) on the board, in board coordinates.
+  function spotXY(st, spot, arriving) {
+    const gap = R * 2 - 2, bx = BAR_X + BARW / 2;
+    if (spot === 'bbar') { const k = arriving ? Math.min(st.bar[1], 3) : Math.min(st.bar[1], 4) - 1; return [bx, TOP + 40 + R + k * gap]; }
+    if (spot === 'boff') return [TRAY_X + TRAY_W / 2, TOP + 8 + st.off[1] * 16];
+    const v = st.b[spot], botHere = v < 0 ? -v : 0;
+    const k = arriving ? Math.min(botHere, 4) : Math.min(botHere, 5) - 1;
+    return isBottom(spot) ? [ptX(spot), BOT - R - k * gap] : [ptX(spot), TOP + R + k * gap];
   }
   function toHuman() {
-    dice = []; usedDice = []; lastBotMove = null;
+    usedDice = [];
     phase = 'human-roll';
-    status('Your turn. Roll!');
+    status(botMoveText.length ? `${bot.name} played ${dice[0]}-${dice[1]}: ${botMoveText.join(', ')}. Your turn, roll!` : 'Your turn. Roll!');
     updateButtons(); render();
   }
 
@@ -353,22 +395,27 @@
     }
     if (n > show) {
       const y = bottom ? baseY - R - (show - 1) * (R * 2 - 2) : baseY + R + (show - 1) * (R * 2 - 2);
-      out += `<text x="${x}" y="${y + 8}" text-anchor="middle" font-size="24" font-weight="700" fill="#3b2a00">${n}</text>`;
+      out += `<text x="${x}" y="${y + 8}" text-anchor="middle" font-size="24" font-weight="700" fill="#3b2a00" ${upright(x, y)}>${n}</text>`;
     }
     return out;
   }
 
+  let animDice = false;
   function dieSVG(x, y, v, used, mine) {
     const s = 52, pip = (cx, cy) => `<circle cx="${x + cx * s}" cy="${y + cy * s}" r="5" fill="${mine ? '#3b2a00' : '#fff'}"/>`;
     const P = { 1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.27, .27], [.5, .5], [.73, .73]], 4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]],
       5: [[.27, .27], [.73, .27], [.5, .5], [.27, .73], [.73, .73]], 6: [[.27, .25], [.73, .25], [.27, .5], [.73, .5], [.27, .75], [.73, .75]] };
-    return `<g class="die" opacity="${used ? .35 : 1}"><rect x="${x}" y="${y}" width="${s}" height="${s}" rx="10" fill="${mine ? '#fffbe6' : '#c4473a'}" stroke="${mine ? '#7a5600' : '#6e1e14'}" stroke-width="3"/>
-      ${P[v].map(([a, b]) => pip(a, b)).join('')}</g>`;
+    return `<g ${upright(x + s / 2, y + s / 2)}><g class="${animDice ? 'die' : ''}" opacity="${used ? .35 : 1}"><rect x="${x}" y="${y}" width="${s}" height="${s}" rx="10" fill="${mine ? '#fffbe6' : '#c4473a'}" stroke="${mine ? '#7a5600' : '#6e1e14'}" stroke-width="3"/>
+      ${P[v].map(([a, b]) => pip(a, b)).join('')}</g></g>`;
   }
 
-  function render() {
+  // Phones held upright get the board turned on its side so it can be much bigger.
+  const portrait = () => window.innerWidth < 820 && window.innerHeight > window.innerWidth * 1.15;
+  const upright = (x, y) => (portrait() ? `transform="rotate(-90 ${x} ${y})"` : '');
+
+  function render(override) {
     const svg = $('board');
-    const cur = phase === 'human-move' ? curPos() : pos;
+    const cur = override || (phase === 'human-move' ? curPos() : pos);
     const steps = phase === 'human-move' ? nextSteps() : [];
     const sources = new Set(steps.map(m => m.f));
     const dests = new Set(selected !== null ? steps.filter(m => m.f === selected).map(m => m.t) : []);
@@ -390,7 +437,7 @@
       if (isDest) h += `<polygon points="${x - PW / 2 + 2},${yb} ${x + PW / 2 - 2},${yb} ${x},${yt}" fill="#7CFC00" opacity=".35"/>`;
       if (lastBotMove && (lastBotMove.f === p || lastBotMove.t === p)) h += `<polygon points="${x - PW / 2 + 2},${yb} ${x + PW / 2 - 2},${yb} ${x},${yt}" fill="#fff" opacity=".35"/>`;
       // point number (human numbering)
-      h += `<text x="${x}" y="${bottom ? BOT + 17 : TOP - 0}" text-anchor="middle" font-size="12" fill="#fff4c4" opacity=".75" dy="${bottom ? 0 : -1}">${p}</text>`;
+      { const ty = bottom ? BOT + 15 : TOP - 15; h += `<text x="${x}" y="${ty + 5}" text-anchor="middle" font-size="15" font-weight="600" fill="#fff4c4" opacity=".85" ${upright(x, ty)}>${p}</text>`; }
       const v = cur.b[p];
       if (v) h += stack(Math.abs(v), v > 0, x, bottom, bottom ? BOT : TOP);
       if (selected === p) {
@@ -414,11 +461,14 @@
     for (let k = 0; k < cur.off[0]; k++) h += `<rect x="${TRAY_X + 10}" y="${BOT - 14 - k * 16}" width="${TRAY_W - 20}" height="13" rx="4" fill="#ffd400" stroke="#7a5600" stroke-width="2"/>`;
     for (let k = 0; k < cur.off[1]; k++) h += `<rect x="${TRAY_X + 10}" y="${TOP + 2 + k * 16}" width="${TRAY_W - 20}" height="13" rx="4" fill="#fa8072" stroke="#8c2f22" stroke-width="2"/>`;
     if (offDest) h += `<rect x="${TRAY_X + 3}" y="${mid}" width="${TRAY_W - 6}" height="${BOT - mid + 6}" rx="8" fill="#7CFC00" opacity=".35" stroke="#2e7d32" stroke-width="5"/>
-      <text x="${tx}" y="${mid + 40}" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">OFF</text>`;
+      <text x="${tx}" y="${mid + 40}" text-anchor="middle" font-size="20" font-weight="700" fill="#fff" ${upright(tx, mid + 34)}>OFF</text>`;
     h += `<rect class="pt" data-spot="0" x="${TRAY_X}" y="${mid}" width="${TRAY_W}" height="${BOT - mid + 10}" fill="transparent"/>`;
     // home labels
     // dice
     const showDice = openingDice ? null : dice;
+    // only play the roll-in animation the first time a new roll is drawn
+    const diceKey = JSON.stringify([openingDice, dice, phase === 'human-move']);
+    animDice = diceKey !== shownDice; shownDice = diceKey;
     if (openingDice) {
       h += dieSVG(RX + 3 * PW - 90, mid - 26, openingDice[0], false, true);
       h += dieSVG(RX + 3 * PW + 38, mid - 26, openingDice[1], false, false);
@@ -431,16 +481,30 @@
       const total = list.length * 60 - 8;
       list.forEach((v, i) => { h += dieSVG(cx - total / 2 + i * 60, mid - 26, v, usedFlags[i], mine); });
     }
+    // arrows showing the opponent's last turn
+    if (botArrows.length) {
+      h += `<defs><marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b34a3c"/></marker></defs>`;
+      for (const [x1, y1, x2, y2] of botArrows) {
+        h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="11" stroke-linecap="round" opacity=".7"/>`;
+        h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b34a3c" stroke-width="6" stroke-linecap="round" marker-end="url(#ah)"/>`;
+        h += `<circle cx="${x1}" cy="${y1}" r="7" fill="#b34a3c"/>`;
+      }
+    }
+    if (mover) h += `<g id="mover" transform="translate(${mover.x} ${mover.y})"><circle r="${R + 7}" fill="#fff" opacity=".5"/>${checker(0, 0, false)}</g>`;
+    if (portrait()) { svg.setAttribute('viewBox', '0 0 680 1000'); h = `<g transform="translate(680 0) rotate(90)">${h}</g>`; }
+    else svg.setAttribute('viewBox', '0 0 1000 680');
     svg.innerHTML = h;
     const [pm, po] = E.pips(cur);
-    $('pipYou').textContent = `🟡 You: ${pm} pips · ${cur.off[0]} off`;
-    $('pipOpp').textContent = `${bot ? bot.name : ''}: ${po} pips · ${cur.off[1]} off 🍣`;
+    $('pipYou').textContent = `🟡 You: ${pm} pips · ${cur.off[0]} off · ${doubles[0]} double${doubles[0] === 1 ? '' : 's'}`;
+    $('pipOpp').textContent = `🍣 ${bot ? bot.name : ''}: ${po} pips · ${cur.off[1]} off · ${doubles[1]} double${doubles[1] === 1 ? '' : 's'}`;
   }
 
   $('board').addEventListener('click', e => {
     const t = e.target.closest('[data-spot]');
     if (t) clickSpot(+t.dataset.spot);
   });
+  let lastPortrait = null;
+  window.addEventListener('resize', () => { if (bot && portrait() !== lastPortrait && !mover) { lastPortrait = portrait(); render(); } });
   $('rollBtn').onclick = onRoll;
   $('undoBtn').onclick = onUndo;
   $('doneBtn').onclick = onDone;

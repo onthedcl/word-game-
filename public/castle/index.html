@@ -92,6 +92,23 @@
   .die { animation: rollin .35s ease-out; transform-box: fill-box; transform-origin: center; }
   body.playing header.title h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); }
   body.playing header.title p { display: none; }
+  svg#board { max-height: calc(100svh - 190px); margin: 0 auto; }
+  @media (max-width: 820px) {
+    body.playing header.title, body.playing .back { display: none; }
+    body.playing .wrap { padding: 6px 6px 10px; }
+    body.playing .boardwrap { margin-top: 6px; }
+    body.playing .controls { margin-top: 6px; gap: 6px; }
+    body.playing .controls .btn { padding: 8px 12px; font-size: .95rem; }
+    body.playing .status { margin-top: 4px; font-size: .95rem; }
+    body.playing .pips { font-size: .8rem; margin-top: 4px; }
+    body.playing .opp .face { font-size: 2rem; }
+    body.playing .topbar { flex-wrap: nowrap; gap: 8px; }
+    body.playing .opp { min-width: 0; gap: 8px; }
+    body.playing .bubble { font-size: .85rem; padding: 5px 9px; min-height: 0; }
+    body.playing #menuBtn { padding: 5px 9px; font-size: .8rem; align-self: flex-start; white-space: nowrap; }
+    body.playing .pips { flex-direction: column; align-items: center; gap: 1px; }
+    body.playing .opp .who { font-size: 1rem; }
+  }
   @media (max-width: 600px) { .opp .face { font-size: 2.4rem; } .bubble { font-size: .9rem; } #menuBtn { padding: 6px 12px; font-size: .9rem; } .wrap { padding: 10px; } }
   .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
 </style>
@@ -114,6 +131,7 @@
         <li>Landing on a single enemy checker (a blot) hits it to the bar. Checkers on the bar must come back in before anything else moves.</li>
         <li>Once all 15 of your checkers are home, you can bear them off. First to bear off all 15 wins.</li>
         <li>Win before your opponent bears off any checkers and it's a <b>gammon</b> (2 points). If they still have a checker on the bar or in your home, it's a <b>backgammon</b> (3 points).</li>
+        <li>The dice are rolled fairly by your browser's secure random number generator, the same way for you and your opponent. The doubles count under the board keeps everyone honest. (Ray still gets lucky sometimes. So will you.)</li>
         <li>You have to use as many dice as you can. If you can only use one, you have to use the bigger one. The game only lets you make legal moves.</li>
       </ul>
     </details>
