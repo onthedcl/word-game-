@@ -148,6 +148,7 @@
   function startGame(b) {
     bot = b; gid++; busy = false; lastBotMove = null; openingDice = null; botArrows = []; botMoveText = []; doubles = [0, 0]; mover = null;
     document.body.classList.add('playing');
+    later(updateLayoutBits, 0);
     $('menu').style.display = 'none'; $('game').style.display = 'block'; $('modal').style.display = 'none';
     $('oppFace').textContent = b.face; $('oppName').textContent = b.name;
     pos = E.initial(); dice = []; plays = []; prefix = []; selected = null; usedDice = [];
@@ -365,10 +366,11 @@
   }
 
   // ---------------- Rendering ----------------
-  const PW = 62, LX = 30, BARW = 64, TOP = 30, BOT = 650, PH = 260, R = 27;
+  const PW = 62, LX = 18, BARW = 54, TOP = 24, BOT = 644, PH = 260, R = 27;
   const RX = LX + 6 * PW + BARW;           // right half start
   const BOARD_R = RX + 6 * PW;             // right edge of playing area
-  const TRAY_X = BOARD_R + 22, TRAY_W = 80;
+  const TRAY_X = BOARD_R + 12, TRAY_W = 62;
+  const VW = TRAY_X + TRAY_W + 14, VH = BOT + 24; // board size in drawing units
   const BAR_X = LX + 6 * PW;
   function ptX(p) {
     if (p <= 6) return BOARD_R - (p - 0.5) * PW;
@@ -410,7 +412,16 @@
   }
 
   // Phones held upright get the board turned on its side so it can be much bigger.
-  const portrait = () => window.innerWidth < 820 && window.innerHeight > window.innerWidth * 1.15;
+  const uprightPhone = () => window.innerWidth < 820 && window.innerHeight > window.innerWidth * 1.15;
+  let classicView = true;
+  try { classicView = localStorage.getItem('castle-board-view2') !== 'tall'; } catch (e) {}
+  const portrait = () => uprightPhone() && !classicView;
+  function updateLayoutBits() {
+    document.body.classList.toggle('phone-upright', uprightPhone());
+    let seen = false; try { seen = localStorage.getItem('castle-tip2-seen') === '1'; } catch (e) {}
+    $('tip').classList.toggle('show', uprightPhone() && !seen && $('game').style.display === 'block');
+  }
+  function tipSeen() { try { localStorage.setItem('castle-tip2-seen', '1'); } catch (e) {} updateLayoutBits(); }
   const upright = (x, y) => (portrait() ? `transform="rotate(-90 ${x} ${y})"` : '');
 
   function render(override) {
@@ -421,8 +432,8 @@
     const dests = new Set(selected !== null ? steps.filter(m => m.f === selected).map(m => m.t) : []);
     let h = '';
     // frame
-    h += `<rect x="0" y="0" width="1000" height="680" rx="26" fill="#8a5a00"/>`;
-    h += `<rect x="8" y="8" width="984" height="664" rx="20" fill="#a86f00"/>`;
+    h += `<rect x="0" y="0" width="${VW}" height="${VH}" rx="22" fill="#8a5a00"/>`;
+    h += `<rect x="5" y="5" width="${VW - 10}" height="${VH - 10}" rx="18" fill="#a86f00"/>`;
     h += `<rect x="${LX - 10}" y="${TOP - 10}" width="${6 * PW + 10}" height="${BOT - TOP + 20}" rx="8" fill="#fff4c4"/>`;
     h += `<rect x="${RX}" y="${TOP - 10}" width="${6 * PW + 10}" height="${BOT - TOP + 20}" rx="8" fill="#fff4c4"/>`;
     h += `<rect x="${BAR_X}" y="${TOP - 10}" width="${BARW}" height="${BOT - TOP + 20}" fill="#8a5a00"/>`;
@@ -491,8 +502,8 @@
       }
     }
     if (mover) h += `<g id="mover" transform="translate(${mover.x} ${mover.y})"><circle r="${R + 7}" fill="#fff" opacity=".5"/>${checker(0, 0, false)}</g>`;
-    if (portrait()) { svg.setAttribute('viewBox', '0 0 680 1000'); h = `<g transform="translate(680 0) rotate(90)">${h}</g>`; }
-    else svg.setAttribute('viewBox', '0 0 1000 680');
+    if (portrait()) { svg.setAttribute('viewBox', `0 0 ${VH} ${VW}`); h = `<g transform="translate(${VH} 0) rotate(90)">${h}</g>`; }
+    else svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
     svg.innerHTML = h;
     const [pm, po] = E.pips(cur);
     $('pipYou').textContent = `🟡 You: ${pm} pips · ${cur.off[0]} off · ${doubles[0]} double${doubles[0] === 1 ? '' : 's'}`;
@@ -504,7 +515,14 @@
     if (t) clickSpot(+t.dataset.spot);
   });
   let lastPortrait = null;
-  window.addEventListener('resize', () => { if (bot && portrait() !== lastPortrait && !mover) { lastPortrait = portrait(); render(); } });
+  window.addEventListener('resize', () => { updateLayoutBits(); if (bot && portrait() !== lastPortrait && !mover) { lastPortrait = portrait(); render(); } });
+  $('tipOk').onclick = tipSeen;
+  $('turnBtn').onclick = () => {
+    classicView = !classicView;
+    try { localStorage.setItem('castle-board-view2', classicView ? 'classic' : 'tall'); } catch (e) {}
+    tipSeen();
+    if (!mover) render();
+  };
   $('rollBtn').onclick = onRoll;
   $('undoBtn').onclick = onUndo;
   $('doneBtn').onclick = onDone;

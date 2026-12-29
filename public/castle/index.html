@@ -75,6 +75,15 @@
   .btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: 0 4px 0 var(--wood); }
   .btn.ghost { background: var(--butter); }
   .btn.salmon { background: var(--salmon); }
+  .topbtns { display: flex; gap: 8px; align-items: flex-start; }
+  #turnBtn { display: none; }
+  body.phone-upright #turnBtn { display: inline-block; }
+  .tip { display: none; margin-top: 8px; background: #fff; border: 3px solid var(--salmon-dk); border-radius: 14px; padding: 8px 10px; font-size: .9rem; gap: 8px; align-items: center; }
+  .tip.show { display: flex; }
+  .tip .phone { font-size: 1.6rem; display: inline-block; animation: tilt 2.4s ease-in-out infinite; }
+  @keyframes tilt { 0%, 35% { transform: rotate(0); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+  .tip span:nth-child(2) { flex: 1; }
+  .tip .btn { padding: 6px 12px; font-size: .9rem; white-space: nowrap; }
   .boardwrap { margin-top: 12px; position: relative; }
   svg#board { width: 100%; height: auto; display: block; user-select: none; -webkit-tap-highlight-color: transparent; }
   .controls { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
@@ -110,6 +119,23 @@
     body.playing .opp .who { font-size: 1rem; }
   }
   @media (max-width: 600px) { .opp .face { font-size: 2.4rem; } .bubble { font-size: .9rem; } #menuBtn { padding: 6px 12px; font-size: .9rem; } .wrap { padding: 10px; } }
+  @media (max-height: 520px) and (min-width: 560px) {
+    body.playing header.title, body.playing .back, body.playing .bubble, body.playing .pips, body.playing .tip { display: none !important; }
+    body.playing .wrap { padding: 4px 8px; max-width: none; }
+    body.playing #game { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; grid-template-rows: auto auto 1fr; column-gap: 8px;
+      grid-template-areas: "board top" "board status" "board controls"; align-items: start; }
+    body.playing .topbar { grid-area: top; flex-direction: column; align-items: stretch; gap: 6px; }
+    body.playing .opp { min-width: 0; gap: 6px; }
+    body.playing .opp .face { font-size: 1.6rem; }
+    body.playing .opp .who { font-size: .95rem; }
+    body.playing #menuBtn { padding: 4px 8px; font-size: .8rem; }
+    body.playing .boardwrap { grid-area: board; margin: 0; }
+    body.playing svg#board { max-height: calc(100svh - 10px); }
+    body.playing .status { grid-area: status; margin-top: 8px; font-size: .85rem; text-align: left; }
+    body.playing .controls { grid-area: controls; flex-direction: column; align-items: stretch; margin-top: 8px; gap: 8px; }
+    body.playing .controls .btn { padding: 8px 10px; font-size: .95rem; }
+    body.playing #turnBtn { display: none !important; }
+  }
   .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
 </style>
 </head>
@@ -148,13 +174,18 @@
       </div>
       <button class="btn ghost" id="menuBtn">↩ Opponents</button>
     </div>
-    <div class="boardwrap"><svg id="board" viewBox="0 0 1000 680" aria-label="Backgammon board"></svg></div>
+    <div class="tip" id="tip">
+      <span class="phone">📱</span><span>Turn your phone sideways for a <b>bigger board</b>.</span>
+      <button class="btn" id="tipOk">Got it</button>
+    </div>
+    <div class="boardwrap"><svg id="board" viewBox="0 0 908 668" aria-label="Backgammon board"></svg></div>
     <div class="pips"><span id="pipYou"></span><span id="pipOpp"></span></div>
     <div class="status" id="status"></div>
     <div class="controls">
       <button class="btn" id="rollBtn">🎲 Roll</button>
       <button class="btn ghost" id="undoBtn">↶ Undo</button>
       <button class="btn salmon" id="doneBtn">✔ End turn</button>
+      <button class="btn ghost" id="turnBtn" title="Turn the board">↻</button>
     </div>
   </section>
 </div>
