@@ -141,7 +141,30 @@
 
   function say(kind) {
     const arr = bot.lines[kind]; if (!arr) return;
-    $('bubble').textContent = arr[Math.floor(Math.random() * arr.length)];
+    const b = $('bubble');
+    b.textContent = arr[Math.floor(Math.random() * arr.length)];
+    b.classList.remove('talk'); void b.offsetWidth; b.classList.add('talk');
+  }
+  // ---- pageantry helpers (fx.js) ----
+  const fx = window.FX || { sound() {}, burst() {}, confetti() {}, banner() {}, pop() {}, shake() {} };
+  // board drawing units -> a point on the screen (works for the turned board too)
+  function toScreen(x, y) {
+    const svg = $('board'), root = portrait() ? svg.firstElementChild : svg;
+    const m = root && root.getScreenCTM(); if (!m) return [innerWidth / 2, innerHeight / 2];
+    const pt = svg.createSVGPoint(); pt.x = x; pt.y = y; const r = pt.matrixTransform(m);
+    return [r.x, r.y];
+  }
+  function humanSpotXY(t) {
+    if (t === 0) return [TRAY_X + TRAY_W / 2, BOT - 60];
+    return [ptX(t), isBottom(t) ? BOT - R : TOP + R];
+  }
+  function diceFanfare(d, who) {
+    fx.sound('dice');
+    if (d[0] !== d[1]) return;
+    setTimeout(() => fx.sound('doubles'), 260);
+    fx.banner(who === 'you' ? `🎲 DOUBLE ${d[0]}s! 🎲` : `${bot.face} ${bot.name} rolled double ${d[0]}s`, who === 'you' ? 'gold' : 'salmon');
+    const [x, y] = toScreen(who === 'you' ? RX + 3 * PW : LX + 3 * PW, (TOP + BOT) / 2);
+    fx.burst(x, y, 30);
   }
   function status(t) { $('status').textContent = t; }
 
@@ -178,19 +201,21 @@
       dice = []; render();
       if (a > c) {
         status(`You rolled ${a}, ${bot.name} rolled ${c}. You go first!`);
+        fx.sound('dice'); fx.banner('🟡 You go first!', 'gold');
         beginHumanTurn([a, c]);
       } else {
         status(`You rolled ${a}, ${bot.name} rolled ${c}. ${bot.name} goes first.`);
+        fx.sound('dice'); fx.banner(`${bot.face} ${bot.name} goes first`, 'salmon');
         phase = 'bot'; updateButtons(); render();
         later(() => botTurn([c, a], true), 1100);
       }
       return;
     }
-    if (phase === 'human-roll') beginHumanTurn([roll(), roll()]);
+    if (phase === 'human-roll') { const d = [roll(), roll()]; diceFanfare(d, 'you'); beginHumanTurn(d); }
   }
 
   function beginHumanTurn(d) {
-    openingDice = null;
+    openingDice = null; botArrows = []; lastBotMove = null;
     dice = d; usedDice = [];
     if (d[0] === d[1]) doubles[0]++;
     plays = E.legalPlays(pos, d[0], d[1], false);
@@ -244,6 +269,12 @@
     prefix.push(m);
     selected = null;
     if (m.hit) say('gotHit');
+    {
+      const [x, y] = toScreen(...humanSpotXY(m.t));
+      if (m.hit) { fx.sound('hit'); fx.pop(x, y, 'POW!', 'pow'); fx.burst(x, y, 26); fx.shake(document.querySelector('.boardwrap')); }
+      else if (m.t === 0) { fx.sound('off'); fx.burst(x, y, 18); fx.pop(x, y, '+1 off', 'off'); }
+      else fx.sound('clack');
+    }
     // keep the checker selected if it can keep moving from its new spot (feels nicer)
     if (m.t !== 0 && nextSteps().some(x => x.f === m.t)) selected = m.t;
     const after = curPos();
@@ -279,6 +310,7 @@
     status(`${bot.name} rolled ${d[0]}-${d[1]}${d[0] === d[1] ? ' (doubles)' : ''}…`);
     render();
     if (d[0] === d[1] && Math.random() < 0.5) later(() => say('doubles'), 300);
+    if (fromOpening) fx.sound('clack'); else diceFanfare(d, 'bot');
     const thinkStart = performance.now();
     later(() => {
       const play = E.chooseBotPlay(bot.strat, bs, d[0], d[1]);
@@ -314,7 +346,12 @@
       if (k < 1) { requestAnimationFrame(step); return; }
       mover = null;
       usedDice.push(m.d);
-      if (r.hit) { say('hitYou'); status(`${bot.name} hit you! 💥`); }
+      if (r.hit) {
+        say('hitYou'); status(`${bot.name} hit you! 💥`);
+        const [x, y] = toScreen(z[0], z[1]);
+        fx.sound('ouch'); fx.pop(x, y, '💥 HIT!', 'hit'); fx.burst(x, y, 30); fx.shake(document.querySelector('.boardwrap'), true);
+      } else if (ts === 'boff') fx.sound('off');
+      else fx.sound('clack');
       pos = E.flip(r.s);
       lastBotMove = { f: fs, t: ts };
       botArrows.push([a[0], a[1], z[0], z[1]]);
@@ -338,24 +375,41 @@
   function toHuman() {
     usedDice = [];
     phase = 'human-roll';
+    fx.sound('turn');
     status(botMoveText.length ? `${bot.name} played ${dice[0]}-${dice[1]}: ${botMoveText.join(', ')}. Your turn, roll!` : 'Your turn. Roll!');
     updateButtons(); render();
   }
 
-  function endGame(humanWon) {
+  function onResign() {
+    if (!['human-roll', 'human-move', 'bot'].includes(phase)) return;
+    if (!confirm(`Resign this game? It counts as a loss against ${bot.name}.`)) return;
+    gid++; mover = null; busy = false; prefix = []; selected = null; botArrows = [];
+    endGame(false, true);
+  }
+
+  function endGame(humanWon, resigned) {
     phase = 'over'; updateButtons(); render();
     // winKind needs perspective: pos is human perspective
-    const kind = humanWon ? E.winKind(pos, false) : E.winKind(E.flip(pos), false);
+    const kind = resigned ? 1 : humanWon ? E.winKind(pos, false) : E.winKind(E.flip(pos), false);
     const label = ['', 'a single game', 'a GAMMON', 'a BACKGAMMON'][kind];
     const rec = records[bot.id] || (records[bot.id] = { w: 0, l: 0 });
     if (humanWon) rec.w++; else rec.l++;
     saveRec();
     say(humanWon ? 'lose' : 'win');
+    if (humanWon) {
+      fx.sound('win');
+      fx.banner(kind === 3 ? '🐟 BACKGAMMON!!! 🐟' : kind === 2 ? '🎉 GAMMON! 🎉' : bot.boss ? '👑 YOU BEAT RAY! 👑' : '🏆 VICTORY! 🏆', 'huge');
+      fx.confetti(kind > 1 || bot.boss);
+      setTimeout(() => fx.confetti(false), 900);
+    } else {
+      fx.sound('lose');
+      fx.banner(resigned ? `🏳 ${bot.face} ${bot.name} wins` : kind > 1 ? `${bot.face} ${bot.name} gets ${kind === 3 ? 'a BACKGAMMON' : 'a GAMMON'}!` : `${bot.face} ${bot.name} wins`, 'huge salmon');
+    }
     $('mFace').textContent = humanWon ? (bot.boss ? '👑' : '🏆') : bot.face;
-    $('mTitle').textContent = humanWon ? 'You win!' : `${bot.name} wins`;
-    $('mText').innerHTML = (humanWon ? `You beat <b>${bot.name}</b> with ${label}` : `${bot.name} took ${label}`) +
+    $('mTitle').textContent = humanWon ? 'You win!' : resigned ? 'You resigned' : `${bot.name} wins`;
+    $('mText').innerHTML = (humanWon ? `You beat <b>${bot.name}</b> with ${label}` : resigned ? `${bot.name} accepts your resignation` : `${bot.name} took ${label}`) +
       ` (${kind} point${kind > 1 ? 's' : ''}).<br><br><i>"${$('bubble').textContent}"</i><br><br>Record vs ${bot.name}: ${rec.w} W · ${rec.l} L`;
-    later(() => { $('modal').style.display = 'flex'; }, 700);
+    later(() => { $('modal').style.display = 'flex'; }, humanWon ? 2200 : 1600);
   }
 
   function updateButtons() {
@@ -363,6 +417,7 @@
     $('rollBtn').textContent = phase === 'opening' ? '🎲 Roll for first move' : '🎲 Roll';
     $('undoBtn').disabled = !(phase === 'human-move' && prefix.length > 0);
     $('doneBtn').disabled = !turnComplete();
+    $('resignBtn').disabled = !['human-roll', 'human-move', 'bot'].includes(phase);
   }
 
   // ---------------- Rendering ----------------
@@ -495,11 +550,14 @@
     // arrows showing the opponent's last turn
     if (botArrows.length) {
       h += `<defs><marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b34a3c"/></marker></defs>`;
+      // once the opponent's turn is over, the arrows fade out by themselves
+      h += `<g class="${phase === 'bot' ? '' : 'arrows-fade'}">`;
       for (const [x1, y1, x2, y2] of botArrows) {
         h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="11" stroke-linecap="round" opacity=".7"/>`;
         h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b34a3c" stroke-width="6" stroke-linecap="round" marker-end="url(#ah)"/>`;
         h += `<circle cx="${x1}" cy="${y1}" r="7" fill="#b34a3c"/>`;
       }
+      h += '</g>';
     }
     if (mover) h += `<g id="mover" transform="translate(${mover.x} ${mover.y})"><circle r="${R + 7}" fill="#fff" opacity=".5"/>${checker(0, 0, false)}</g>`;
     if (portrait()) { svg.setAttribute('viewBox', `0 0 ${VH} ${VW}`); h = `<g transform="translate(${VH} 0) rotate(90)">${h}</g>`; }
@@ -524,6 +582,9 @@
     if (!mover) render();
   };
   $('rollBtn').onclick = onRoll;
+  $('resignBtn').onclick = onResign;
+  const muteLabel = () => { $('muteBtn').textContent = fx.muted ? '🔇' : '🔊'; };
+  if ($('muteBtn')) { muteLabel(); $('muteBtn').onclick = () => { if (window.FX) FX.toggleMute(); muteLabel(); }; }
   $('undoBtn').onclick = onUndo;
   $('doneBtn').onclick = onDone;
   $('menuBtn').onclick = () => {
