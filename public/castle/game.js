@@ -135,7 +135,7 @@
   let bot = null, pos = null, phase = 'idle';
   let dice = [], plays = [], prefix = [], selected = null, usedDice = [], openingDice = null;
   let busy = false, gid = 0, lastBotMove = null;
-  let botArrows = [], botMoveText = [], doubles = [0, 0], mover = null, shownDice = '';
+  let botArrows = [], botMoveText = [], doubles = [0, 0], mover = null, shownDice = '', hintArrows = [];
   // run a callback later, but only if we're still in the same game
   function later(fn, ms) { const g = gid; setTimeout(() => { if (g === gid) fn(); }, ms); }
 
@@ -215,7 +215,7 @@
   }
 
   function beginHumanTurn(d) {
-    openingDice = null; botArrows = []; lastBotMove = null;
+    openingDice = null; botArrows = []; lastBotMove = null; hintArrows = [];
     dice = d; usedDice = [];
     if (d[0] === d[1]) doubles[0]++;
     plays = E.legalPlays(pos, d[0], d[1], false);
@@ -265,7 +265,7 @@
   }
 
   function doStep(m) {
-    botArrows = []; lastBotMove = null;
+    botArrows = []; lastBotMove = null; hintArrows = [];
     prefix.push(m);
     selected = null;
     if (m.hit) say('gotHit');
@@ -284,9 +284,47 @@
     updateButtons(); render();
   }
 
+  // 💡 Hint: the best way to finish this turn, according to Grandmaster Yolk's brain
+  function onHint() {
+    if (phase !== 'human-move' || busy) return;
+    const cands = matchingPlays();
+    if (!cands.length || !cands[0].moves.length) return;
+    let best = cands[0], bv = -1;
+    const seen = new Set();
+    for (const p of cands) {
+      const k = E.key(p.s); if (seen.has(k)) continue; seen.add(k);
+      const v = E.netValue(p.s); if (v > bv) { bv = v; best = p; }
+    }
+    const rest = best.moves.slice(prefix.length);
+    if (!rest.length) return;
+    hintArrows = [];
+    let st = curPos();
+    const words = [];
+    for (const m of rest) {
+      const a = humanXY(st, m.f, false);
+      const z = humanXY(st, m.t, true);
+      hintArrows.push([a[0], a[1], z[0], z[1]]);
+      words.push(`${m.f === 25 ? 'bar' : m.f}→${m.t === 0 ? 'off' : m.t}${m.hit ? ' (hit!)' : ''}`);
+      st = E.applyStep(st, m.f, m.t).s;
+    }
+    selected = null;
+    status(`💡 Try: ${words.join(', ')}. Follow the green arrows.`);
+    fx.sound('turn');
+    render();
+  }
+  // where one of YOUR checkers sits, or will land
+  function humanXY(st, spot, arriving) {
+    const gap = R * 2 - 2, bx = BAR_X + BARW / 2;
+    if (spot === 25) { const k = Math.max(0, Math.min(st.bar[0], 4) - 1); return [bx, BOT - 40 - R - k * gap]; }
+    if (spot === 0) return [TRAY_X + TRAY_W / 2, BOT - 14 - st.off[0] * 16];
+    const v = st.b[spot], mine = v > 0 ? v : 0;
+    const k = arriving ? Math.min(mine, 4) : Math.max(0, Math.min(mine, 5) - 1);
+    return isBottom(spot) ? [ptX(spot), BOT - R - k * gap] : [ptX(spot), TOP + R + k * gap];
+  }
+
   function onUndo() {
     if (phase !== 'human-move' || !prefix.length || busy) return;
-    prefix.pop(); selected = null; status('Undone.'); updateButtons(); render();
+    prefix.pop(); selected = null; hintArrows = []; status('Undone.'); updateButtons(); render();
   }
 
   function onDone() {
@@ -295,7 +333,7 @@
   }
 
   function endHumanTurn() {
-    pos = curPos(); prefix = []; selected = null; dice = [];
+    pos = curPos(); prefix = []; selected = null; dice = []; hintArrows = [];
     phase = 'bot'; updateButtons(); render();
     later(() => botTurn([roll(), roll()]), 500);
   }
@@ -417,6 +455,7 @@
     $('rollBtn').textContent = phase === 'opening' ? '🎲 Roll for first move' : '🎲 Roll';
     $('undoBtn').disabled = !(phase === 'human-move' && prefix.length > 0);
     $('doneBtn').disabled = !turnComplete();
+    document.body.classList.toggle('can-hint', phase === 'human-move' && !turnComplete() && plays.length > 0 && plays[0].moves.length > 0);
     $('resignBtn').disabled = !['human-roll', 'human-move', 'bot'].includes(phase);
   }
 
@@ -559,6 +598,15 @@
       }
       h += '</g>';
     }
+    if (hintArrows.length && phase === 'human-move') {
+      h += `<defs><marker id="hh" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2e7d32"/></marker></defs><g class="hint-arrows">`;
+      hintArrows.forEach(([x1, y1, x2, y2], i) => {
+        h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="12" stroke-linecap="round" opacity=".8"/>`;
+        h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2e7d32" stroke-width="7" stroke-linecap="round" marker-end="url(#hh)"/>`;
+        h += `<circle cx="${x1}" cy="${y1}" r="13" fill="#2e7d32"/><text x="${x1}" y="${y1 + 6}" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" ${upright(x1, y1)}>${i + 1}</text>`;
+      });
+      h += '</g>';
+    }
     if (mover) h += `<g id="mover" transform="translate(${mover.x} ${mover.y})"><circle r="${R + 7}" fill="#fff" opacity=".5"/>${checker(0, 0, false)}</g>`;
     if (portrait()) { svg.setAttribute('viewBox', `0 0 ${VH} ${VW}`); h = `<g transform="translate(${VH} 0) rotate(90)">${h}</g>`; }
     else svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
@@ -583,6 +631,7 @@
   };
   $('rollBtn').onclick = onRoll;
   $('resignBtn').onclick = onResign;
+  $('hintBtn').onclick = onHint;
   const muteLabel = () => { $('muteBtn').textContent = fx.muted ? '🔇' : '🔊'; };
   if ($('muteBtn')) { muteLabel(); $('muteBtn').onclick = () => { if (window.FX) FX.toggleMute(); muteLabel(); }; }
   $('undoBtn').onclick = onUndo;

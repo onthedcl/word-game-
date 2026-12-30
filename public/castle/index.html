@@ -112,6 +112,12 @@
   @keyframes talk { 0% { transform: scale(.85); } 100% { transform: scale(1); } }
   #rollBtn:not(:disabled) { animation: rollPulse 1.3s ease-in-out infinite; }
   @keyframes rollPulse { 0%,100% { box-shadow: 0 4px 0 var(--wood), 0 0 0 0 rgba(255,212,0,.9); } 50% { box-shadow: 0 4px 0 var(--wood), 0 0 0 10px rgba(255,212,0,0); } }
+  .howto ol { padding-left: 1.3em; } .howto li { margin: 6px 0; } .howto .small { font-size: .85rem; opacity: .8; }
+  .howto[open] summary { margin-bottom: 6px; }
+  .howto summary { font-size: 1.1rem; }
+  .hintrow { display: flex; justify-content: center; margin-top: 6px; min-height: 0; }
+  #hintBtn { display: none; padding: 5px 14px; font-size: .9rem; box-shadow: 0 3px 0 var(--wood); }
+  body.can-hint #hintBtn { display: inline-block; }
   .tip .phone { font-size: 1.6rem; display: inline-block; animation: tilt 2.4s ease-in-out infinite; }
   @keyframes tilt { 0%, 35% { transform: rotate(0); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
   .tip span:nth-child(2) { flex: 1; }
@@ -155,8 +161,9 @@
   @media (max-height: 520px) and (min-width: 560px) {
     body.playing header.title, body.playing .back, body.playing .bubble, body.playing .pips, body.playing .tip { display: none !important; }
     body.playing .wrap { padding: 4px 8px; max-width: none; }
-    body.playing #game { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; grid-template-rows: auto auto 1fr; column-gap: 8px;
-      grid-template-areas: "board top" "board status" "board controls"; align-items: start; }
+    body.playing #game { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; grid-template-rows: auto auto auto 1fr; column-gap: 8px;
+      grid-template-areas: "board top" "board status" "board hint" "board controls"; align-items: start; }
+    body.playing .hintrow { grid-area: hint; justify-content: stretch; } body.playing #hintBtn { width: 100%; font-size: .8rem; padding: 4px 6px; }
     body.playing .topbar { grid-area: top; flex-direction: column; align-items: stretch; gap: 6px; }
     body.playing .opp { min-width: 0; gap: 6px; }
     body.playing .opp .face { font-size: 1.6rem; }
@@ -189,17 +196,21 @@
 
   <section id="menu">
     <div class="roster" id="roster"></div>
-    <details class="howto">
-      <summary>How to play</summary>
-      <p>You're the <b>yellow</b> checkers and you move counter-clockwise toward your home in the bottom-right. The salmon-coloured checkers belong to your opponent.</p>
-      <ul>
-        <li>Press <b>Roll</b>. Tap one of your checkers to pick it up, then tap a glowing point to move it. Each die is one move; doubles give you four.</li>
-        <li>Landing on a single enemy checker (a blot) hits it to the bar. Checkers on the bar must come back in before anything else moves.</li>
-        <li>Once all 15 of your checkers are home, you can bear them off. First to bear off all 15 wins.</li>
-        <li>Win before your opponent bears off any checkers and it's a <b>gammon</b> (2 points). If they still have a checker on the bar or in your home, it's a <b>backgammon</b> (3 points).</li>
-        <li>The dice are rolled fairly by your browser's secure random number generator, the same way for you and your opponent. The doubles count under the board keeps everyone honest. (Ray still gets lucky sometimes. So will you.)</li>
-        <li>You have to use as many dice as you can. If you can only use one, you have to use the bigger one. The game only lets you make legal moves.</li>
-      </ul>
+    <details class="howto" id="howto">
+      <summary>🎓 New to backgammon? Start here</summary>
+      <p><b>The goal:</b> race all 15 of your <b>yellow</b> checkers around the board and off it before your opponent does.</p>
+      <ol>
+        <li><b>Which way you go.</b> The board's points are numbered 24 down to 1, and you always move toward <b>lower numbers</b>: along the top from right to left, then along the bottom from left to right, ending in your <b>home</b> (points 1–6, bottom right). Your opponent goes the opposite way.</li>
+        <li><b>Rolling.</b> Press <b>Roll</b>. Each die is one move: a 5 and a 2 means one checker goes 5 points and one goes 2 (or one checker goes 7). Rolling doubles gives you <b>four</b> moves.</li>
+        <li><b>Moving.</b> Tap a checker with a dashed ring, then tap a glowing green point. When you've used your dice, press <b>End turn</b>. Changed your mind? <b>Undo</b>.</li>
+        <li><b>Where you can land.</b> On an empty point, on your own checkers, or on a point with just <b>one</b> opponent checker. Two or more opponent checkers block the point. (The game only lights up legal spots, so you can't get this wrong.)</li>
+        <li><b>Hitting.</b> Land on a lone opponent checker and it's knocked onto the bar in the middle. It has to start its journey all over again. 💥</li>
+        <li><b>Staying safe.</b> Two or more of your checkers on a point are safe. A checker on its own (a "blot") can be hit, so try not to leave singles where the opponent can reach them.</li>
+        <li><b>Getting hit.</b> If your checker is on the bar, you must bring it back in (into the opponent's home, top right) before moving anything else.</li>
+        <li><b>Bearing off.</b> Once all 15 of your checkers are in your home, start moving them off into the tray on the right. First to clear all 15 wins!</li>
+      </ol>
+      <p><b>Tips for your first games:</b> play <b>Obii</b> 🐶 first, and press <b>💡 Hint</b> any time to see the best move drawn on the board in green. Try to pair up your checkers, and hit lone salmon checkers when you can.</p>
+      <p class="small">Win before the opponent bears off any checkers and it's a <b>gammon</b> (worth 2). If they still have a checker on the bar or in your home, it's a <b>backgammon</b> (worth 3). The dice come from your browser's secure random generator, the same for both players; the doubles count under the board keeps everyone honest.</p>
     </details>
   </section>
 
@@ -224,6 +235,7 @@
     <div class="boardwrap"><svg id="board" viewBox="0 0 908 668" aria-label="Backgammon board"></svg></div>
     <div class="pips"><span id="pipYou"></span><span id="pipOpp"></span></div>
     <div class="status" id="status"></div>
+    <div class="hintrow"><button class="btn ghost" id="hintBtn">💡 Hint: show me a good move</button></div>
     <div class="controls">
       <button class="btn" id="rollBtn">🎲 Roll</button>
       <button class="btn ghost" id="undoBtn">↶ Undo</button>
