@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Castle's Gammon Salmon</title>
+<link rel="manifest" id="manifestLink" href="app.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gammon Salmon">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffd400">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<style>
+  /* Fredoka (SIL Open Font License), hosted here */
+  @font-face { font-family: 'Fredoka'; font-weight: 300 700; font-display: swap; src: url(fredoka.woff2) format('woff2'); }
+  :root {
+    --sun: #ffd400;
+    --butter: #fff4c4;
+    --honey: #f5b700;
+    --mustard: #c99700;
+    --wood: #8a5a00;
+    --ink: #3b2a00;
+    --salmon: #fa8072;
+    --salmon-dk: #b34a3c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(circle at 30% 10%, #fffbe0 0%, #ffe680 45%, #ffcc1a 100%) fixed;
+  }
+  button { font-family: inherit; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  header.title { text-align: center; padding: 10px 0 4px; }
+  header.title h1 {
+    margin: 0; font-size: clamp(2rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: 1px;
+    color: var(--ink); text-shadow: 3px 3px 0 var(--sun), 6px 6px 0 rgba(138,90,0,.25);
+  }
+  header.title h1 .fish { display: inline-block; animation: swim 3s ease-in-out infinite; }
+  header.title p { margin: 4px 0 0; font-size: 1.1rem; opacity: .8; }
+  @keyframes swim { 0%,100% { transform: translateX(0) rotate(-6deg); } 50% { transform: translateX(10px) rotate(6deg); } }
+
+  /* opponent select */
+  .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 18px; }
+  .card {
+    background: var(--butter); border: 4px solid var(--wood); border-radius: 18px; padding: 14px;
+    cursor: pointer; transition: transform .12s, box-shadow .12s; box-shadow: 0 6px 0 var(--wood);
+    display: flex; flex-direction: column; gap: 6px; text-align: left; color: var(--ink);
+  }
+  .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: 0 9px 0 var(--wood); outline: none; }
+  .card:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--wood); }
+  .card .face { font-size: 3rem; line-height: 1; }
+  .card .name { font-size: 1.25rem; font-weight: 700; }
+  .card .tier { font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--salmon-dk); }
+  .card .bio { font-size: .95rem; opacity: .85; flex: 1; }
+  .card .meter { font-size: 1.05rem; letter-spacing: 2px; }
+  .card .rec { font-size: .85rem; opacity: .75; }
+  .card.boss { background: linear-gradient(135deg, #fff4c4, #ffd1c7); border-color: var(--salmon-dk); box-shadow: 0 6px 0 var(--salmon-dk); }
+  .card.boss:hover { box-shadow: 0 9px 0 var(--salmon-dk); }
+  .howto { margin: 22px auto 0; max-width: 760px; background: rgba(255,244,196,.7); border: 3px dashed var(--mustard); border-radius: 14px; padding: 12px 18px; font-size: .95rem; }
+  .howto summary { cursor: pointer; font-weight: 700; }
+
+  /* game */
+  #game { display: none; }
+  .topbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .opp { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 260px; }
+  .opp .face { font-size: 3.2rem; line-height: 1; }
+  .opp .who { font-weight: 700; font-size: 1.2rem; }
+  .bubble {
+    position: relative; background: #fff; border: 3px solid var(--wood); border-radius: 16px; padding: 8px 12px;
+    font-size: 1rem; max-width: 520px; min-height: 2.4em;
+  }
+  .bubble:before { content: ''; position: absolute; left: -12px; top: 14px; border: 8px solid transparent; border-right-color: var(--wood); }
+  .btn {
+    background: var(--sun); border: 3px solid var(--wood); color: var(--ink); font-weight: 700; font-size: 1.05rem;
+    padding: 9px 18px; border-radius: 12px; cursor: pointer; box-shadow: 0 4px 0 var(--wood);
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--wood); }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: 0 4px 0 var(--wood); }
+  .btn.ghost { background: var(--butter); }
+  .btn.salmon { background: var(--salmon); }
+  .topbtns { display: flex; gap: 8px; align-items: flex-start; }
+  #turnBtn { display: none; }
+  body.phone-upright #turnBtn { display: inline-block; }
+  .tip { display: none; margin-top: 8px; background: #fff; border: 3px solid var(--salmon-dk); border-radius: 14px; padding: 8px 10px; font-size: .9rem; gap: 8px; align-items: center; }
+  .tip.show { display: flex; }
+  .topbtns { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+  .arrows-fade { animation: arrowsOut 1.2s ease-in 3.5s forwards; }
+  @keyframes arrowsOut { to { opacity: 0; } }
+  /* ---- pageantry ---- */
+  .fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+  .fx-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 21; }
+  .fx-banner { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); white-space: nowrap;
+    font-weight: 700; font-size: clamp(1.6rem, 6vw, 3.2rem); color: var(--ink); background: var(--sun);
+    border: 5px solid var(--wood); border-radius: 20px; padding: 10px 26px; box-shadow: 0 8px 0 var(--wood), 0 0 40px rgba(255,212,0,.8);
+    animation: bannerIn 1.7s cubic-bezier(.2,1.6,.4,1) forwards; }
+  .fx-banner.salmon { background: var(--salmon); border-color: var(--salmon-dk); box-shadow: 0 8px 0 var(--salmon-dk), 0 0 40px rgba(250,128,114,.7); }
+  .fx-banner.gold { background: linear-gradient(180deg, #fff27a, #ffd400); }
+  .fx-banner.huge { font-size: clamp(2rem, 9vw, 4.6rem); animation-duration: 2.6s; }
+  @keyframes bannerIn {
+    0% { transform: translate(-50%, -50%) scale(.2) rotate(-12deg); opacity: 0; }
+    18% { transform: translate(-50%, -50%) scale(1.12) rotate(3deg); opacity: 1; }
+    28% { transform: translate(-50%, -50%) scale(1) rotate(0); }
+    80% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    100% { transform: translate(-50%, -80%) scale(.9); opacity: 0; } }
+  .fx-pop { position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 2rem; color: #fff;
+    -webkit-text-stroke: 2px var(--salmon-dk); text-shadow: 0 3px 0 var(--salmon-dk); animation: popUp 1.3s ease-out forwards; white-space: nowrap; }
+  .fx-pop.pow { color: var(--sun); -webkit-text-stroke-color: var(--wood); text-shadow: 0 3px 0 var(--wood); font-size: 2.4rem; }
+  .fx-pop.off { color: #fff; -webkit-text-stroke-color: #2e7d32; text-shadow: 0 3px 0 #2e7d32; font-size: 1.5rem; }
+  @keyframes popUp { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 15% { transform: translate(-50%, -60%) scale(1.3); opacity: 1; }
+    30% { transform: translate(-50%, -65%) scale(1); } 100% { transform: translate(-50%, -160%) scale(1); opacity: 0; } }
+  .fx-shake { animation: shake .4s; } .fx-shake-hard { animation: shake .55s; }
+  @keyframes shake { 0%,100% { transform: none; } 15% { transform: translate(-7px, 3px) rotate(-.6deg); } 30% { transform: translate(6px, -4px) rotate(.6deg); }
+    45% { transform: translate(-5px, 2px); } 60% { transform: translate(4px, -2px); } 80% { transform: translate(-2px, 1px); } }
+  .bubble.talk { animation: talk .35s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes talk { 0% { transform: scale(.85); } 100% { transform: scale(1); } }
+  #rollBtn:not(:disabled) { animation: rollPulse 1.3s ease-in-out infinite; }
+  @keyframes rollPulse { 0%,100% { box-shadow: 0 4px 0 var(--wood), 0 0 0 0 rgba(255,212,0,.9); } 50% { box-shadow: 0 4px 0 var(--wood), 0 0 0 10px rgba(255,212,0,0); } }
+  .howto ol { padding-left: 1.3em; } .howto li { margin: 6px 0; } .howto .small { font-size: .85rem; opacity: .8; }
+  .howto[open] summary { margin-bottom: 6px; }
+  .howto summary { font-size: 1.1rem; }
+  .hintrow { display: flex; justify-content: center; margin-top: 6px; min-height: 0; }
+  #hintBtn { display: none; padding: 5px 14px; font-size: .9rem; box-shadow: 0 3px 0 var(--wood); }
+  body.can-hint #hintBtn { display: inline-block; }
+  .tip .phone { font-size: 1.6rem; display: inline-block; animation: tilt 2.4s ease-in-out infinite; }
+  @keyframes tilt { 0%, 35% { transform: rotate(0); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+  .tip span:nth-child(2) { flex: 1; }
+  .tip .btn { padding: 6px 12px; font-size: .9rem; white-space: nowrap; }
+  .boardwrap { margin-top: 12px; position: relative; }
+  svg#board { width: 100%; height: auto; display: block; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .controls { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+  .status { text-align: center; font-weight: 600; margin-top: 8px; min-height: 1.4em; }
+  .pips { display: flex; justify-content: space-between; font-size: .95rem; margin-top: 6px; opacity: .85; }
+
+  .modal { position: fixed; inset: 0; background: rgba(59,42,0,.45); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal .box { background: var(--butter); border: 5px solid var(--wood); border-radius: 22px; padding: 22px 26px; max-width: 440px; text-align: center; box-shadow: 0 10px 0 var(--wood); }
+  .modal h2 { margin: 0 0 6px; font-size: 2rem; }
+  .modal .big { font-size: 4rem; }
+  .modal .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+
+  .pt { cursor: pointer; }
+  @keyframes rollin { 0% { transform: translate(-60px, -40px) rotate(-540deg) scale(.3); opacity: 0; } 55% { transform: translate(6px, 4px) rotate(20deg) scale(1.25); opacity: 1; } 75% { transform: rotate(-8deg) scale(.95); } 100% { transform: rotate(0) scale(1); opacity: 1; } }
+  .die { animation: rollin .6s ease-out; transform-box: fill-box; transform-origin: center; }
+  body.playing header.title h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); }
+  body.playing header.title p { display: none; }
+  svg#board { max-height: calc(100svh - 190px); margin: 0 auto; }
+  @media (max-width: 820px) {
+    body.playing header.title, body.playing .back { display: none; }
+    body.playing .wrap { padding: 6px 6px 10px; }
+    body.playing .boardwrap { margin-top: 6px; }
+    body.playing .controls { margin-top: 6px; gap: 6px; }
+    body.playing .controls .btn { padding: 8px 12px; font-size: .95rem; }
+    body.playing .status { margin-top: 4px; font-size: .95rem; }
+    body.playing .pips { font-size: .8rem; margin-top: 4px; }
+    body.playing .opp .face { font-size: 2rem; }
+    body.playing .topbar { flex-wrap: nowrap; gap: 8px; }
+    body.playing .opp { min-width: 0; gap: 8px; }
+    body.playing .bubble { font-size: .85rem; padding: 5px 9px; min-height: 0; }
+    body.playing #menuBtn, body.playing #resignBtn { padding: 5px 9px; font-size: .8rem; white-space: nowrap; }
+    body.playing .topbtns { flex-direction: column; gap: 5px; align-items: stretch; }
+    body.playing .pips { flex-direction: column; align-items: center; gap: 1px; }
+    body.playing .opp .who { font-size: 1rem; }
+  }
+  @media (max-width: 600px) { .opp .face { font-size: 2.4rem; } .bubble { font-size: .9rem; } #menuBtn { padding: 6px 12px; font-size: .9rem; } .wrap { padding: 10px; } }
+  @media (max-height: 520px) and (min-width: 560px) {
+    body.playing header.title, body.playing .back, body.playing .bubble, body.playing .pips, body.playing .tip { display: none !important; }
+    body.playing .wrap { padding: 4px 8px; max-width: none; }
+    body.playing #game { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; grid-template-rows: auto auto auto 1fr; column-gap: 8px;
+      grid-template-areas: "board top" "board status" "board hint" "board controls"; align-items: start; }
+    body.playing .hintrow { grid-area: hint; justify-content: stretch; } body.playing #hintBtn { width: 100%; font-size: .8rem; padding: 4px 6px; }
+    body.playing .topbar { grid-area: top; flex-direction: column; align-items: stretch; gap: 6px; }
+    body.playing .opp { min-width: 0; gap: 6px; }
+    body.playing .opp .face { font-size: 1.6rem; }
+    body.playing .opp .who { font-size: .95rem; }
+    body.playing #menuBtn, body.playing #resignBtn { padding: 4px 8px; font-size: .8rem; }
+    body.playing .topbtns { flex-direction: row; }
+    body.playing .topbtns .btn { flex: 1; }
+    body.playing .boardwrap { grid-area: board; margin: 0; }
+    body.playing svg#board { max-height: calc(100svh - 10px); }
+    body.playing .status { grid-area: status; margin-top: 8px; font-size: .85rem; text-align: left; }
+    body.playing .controls { grid-area: controls; flex-direction: column; align-items: stretch; margin-top: 8px; gap: 8px; }
+    body.playing .controls .btn { padding: 8px 10px; font-size: .95rem; }
+    body.playing #turnBtn { display: none !important; }
+  }
+  @media (max-width: 430px) {
+    body.playing .controls { gap: 5px; flex-wrap: nowrap; }
+    body.playing .controls .btn { padding: 7px 9px; font-size: .85rem; }
+    body.playing #turnBtn, body.playing #muteBtn { padding: 7px 8px; }
+  }
+  .friendbox { background: #fff; border: 4px solid var(--wood); border-radius: 18px; padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 6px 0 var(--wood); text-align: center; }
+  .friendbox.invited { background: var(--sun); animation: rollPulse 1.6s infinite; }
+  .fb-title { font-size: 1.3rem; font-weight: 700; }
+  .fb-text { margin: 4px 0 10px; font-size: .95rem; }
+  .fb-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .fb-row input, .invite input { font: inherit; font-size: 1rem; padding: 9px 12px; border: 3px solid var(--wood); border-radius: 12px; background: #fffdf2; color: var(--ink); min-width: 0; }
+  .fb-row input { width: 180px; } .fb-row input.need { border-color: #c4473a; box-shadow: 0 0 0 3px rgba(196,71,58,.3); }
+  .boardwrap { position: relative; }
+  .invite { display: none; position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92%, 380px);
+    background: #fff; border: 4px solid var(--wood); border-radius: 18px; padding: 14px; text-align: center; box-shadow: 0 8px 0 var(--wood); }
+  .invite.show { display: flex; flex-direction: column; gap: 8px; }
+  .inv-title { font-size: 1.2rem; font-weight: 700; }
+  .invite input { width: 100%; font-size: .85rem; text-align: center; }
+  .invite .small { font-size: .8rem; opacity: .7; }
+  .emotes { display: none; justify-content: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  body.online .emotes { display: flex; }
+  .emotes button { font-size: 1.25rem; background: #fff8d6; border: 2px solid var(--wood); border-radius: 10px; padding: 2px 7px; cursor: pointer; }
+  .emotes button:active { transform: scale(.9); }
+  @media (max-height: 520px) and (min-width: 560px) {
+    body.playing.online #game { grid-template-rows: auto auto auto auto 1fr; grid-template-areas: "board top" "board status" "board hint" "board controls" "board emotes"; }
+    body.playing .emotes { grid-area: emotes; gap: 3px; } body.playing .emotes button { font-size: 1rem; padding: 1px 4px; }
+    body.playing #hintBtn .long { display: none; }
+    body.playing .emotes button:nth-child(n+5) { display: none; } body.playing .emotes { flex-wrap: nowrap; justify-content: space-between; margin-top: 6px; }
+    body.playing.online .controls { gap: 5px; margin-top: 5px; } body.playing.online .controls .btn { padding: 4px 8px; font-size: .85rem; }
+    body.playing.online .status { margin-top: 4px; font-size: .8rem; }
+    body.playing.online .topbar { gap: 4px; } body.playing.online .opp .face { font-size: 1.3rem; }
+  }
+  .mygames { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+  .mygames:empty { display: none; }
+  .mygames h3 { margin: 4px 0 0; font-size: 1.05rem; }
+  .gamerow { display: flex; align-items: center; gap: 10px; background: var(--butter); border: 3px solid var(--wood); border-radius: 14px; padding: 8px 12px; cursor: pointer; font: inherit; color: var(--ink); text-align: left; width: 100%; }
+  .gamerow.mine { background: var(--sun); box-shadow: 0 0 0 3px rgba(255,212,0,.5); }
+  .gamerow .gr-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gamerow .gr-st { font-size: .85rem; white-space: nowrap; }
+  .pushbtn { margin-top: 12px; font-size: .95rem; padding: 7px 14px; }
+  .pushbtn.on { opacity: .75; }
+  .emotes .talk { font-size: .95rem; font-weight: 700; padding: 3px 10px; background: var(--sun); }
+  .sheet { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(60,40,0,.35); align-items: flex-end; justify-content: center; }
+  .sheet.show { display: flex; }
+  .sheet-box { background: var(--butter); border: 4px solid var(--wood); border-bottom: 0; border-radius: 20px 20px 0 0; width: min(100%, 520px); max-height: 80svh; display: flex; flex-direction: column; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.15rem; }
+  .sheet-head .btn { padding: 3px 10px; }
+  .chatlog { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 60px; max-height: 32svh; }
+  .chatlog:empty::before { content: 'No trash talk yet. Get it started!'; opacity: .6; font-size: .9rem; }
+  .chatlog .msg { max-width: 80%; padding: 6px 10px; border-radius: 14px; background: #fff; border: 2px solid var(--wood); align-self: flex-start; overflow-wrap: anywhere; }
+  .chatlog .msg.me { align-self: flex-end; background: var(--sun); }
+  .quick { display: flex; flex-wrap: wrap; gap: 5px; }
+  .quick button { font: inherit; font-size: .85rem; background: #fff; border: 2px solid var(--wood); border-radius: 999px; padding: 4px 10px; cursor: pointer; color: var(--ink); }
+  .chatform { display: flex; gap: 6px; }
+  .chatform input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 8px 12px; border: 3px solid var(--wood); border-radius: 12px; background: #fff; }
+  .chatform .btn { padding: 7px 14px; }
+  .bubble.chat { background: var(--sun); }
+  .steps { text-align: left; padding-left: 1.3em; } .steps li { margin: 6px 0; }
+  .shareicon { display: inline-block; border: 2px solid currentColor; border-radius: 5px; padding: 0 4px; font-size: .9em; }
+  .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← Dpiyf</a>
+  <header class="title">
+    <h1>Castle's Gammon <span class="fish">🐟</span> Salmon</h1>
+    <p>Backgammon against a gang of eccentrics. Some are hopeless. One is a legend.</p>
+  </header>
+
+  <section id="menu">
+    <div class="friendbox" id="friendBox">
+      <div class="fb-title" id="fbTitle">👫 Play a friend online</div>
+      <div class="fb-text" id="fbText">Get a link to text a friend. Play live, or a move at a time: no need to sit and wait.</div>
+      <div class="fb-row">
+        <input id="myName" maxlength="16" placeholder="Your name" autocomplete="nickname" aria-label="Your name">
+        <button class="btn" id="inviteBtn">🔗 Create invite link</button>
+      </div>
+      <div class="mygames" id="myGames"></div>
+      <button class="btn ghost pushbtn" id="pushBtn">🔔 Tell me when it's my turn</button>
+    </div>
+    <div class="roster" id="roster"></div>
+    <details class="howto" id="howto">
+      <summary>🎓 New to backgammon? Start here</summary>
+      <p><b>The goal:</b> race all 15 of your <b>yellow</b> checkers around the board and off it before your opponent does.</p>
+      <ol>
+        <li><b>Which way you go.</b> The board's points are numbered 24 down to 1, and you always move toward <b>lower numbers</b>: along the top from right to left, then along the bottom from left to right, ending in your <b>home</b> (points 1–6, bottom right). Your opponent goes the opposite way.</li>
+        <li><b>Rolling.</b> Press <b>Roll</b>. Each die is one move: a 5 and a 2 means one checker goes 5 points and one goes 2 (or one checker goes 7). Rolling doubles gives you <b>four</b> moves.</li>
+        <li><b>Moving.</b> Tap a checker with a dashed ring, then tap a glowing green point. When you've used your dice, press <b>End turn</b>. Changed your mind? <b>Undo</b>.</li>
+        <li><b>Where you can land.</b> On an empty point, on your own checkers, or on a point with just <b>one</b> opponent checker. Two or more opponent checkers block the point. (The game only lights up legal spots, so you can't get this wrong.)</li>
+        <li><b>Hitting.</b> Land on a lone opponent checker and it's knocked onto the bar in the middle. It has to start its journey all over again. 💥</li>
+        <li><b>Staying safe.</b> Two or more of your checkers on a point are safe. A checker on its own (a "blot") can be hit, so try not to leave singles where the opponent can reach them.</li>
+        <li><b>Getting hit.</b> If your checker is on the bar, you must bring it back in (into the opponent's home, top right) before moving anything else.</li>
+        <li><b>Bearing off.</b> Once all 15 of your checkers are in your home, start moving them off into the tray on the right. First to clear all 15 wins!</li>
+      </ol>
+      <p><b>Tips for your first games:</b> play <b>Obii</b> 🐶 first, and press <b>💡 Hint</b> any time to see the best move drawn on the board in green. Try to pair up your checkers, and hit lone salmon checkers when you can.</p>
+      <p class="small">Win before the opponent bears off any checkers and it's a <b>gammon</b> (worth 2). If they still have a checker on the bar or in your home, it's a <b>backgammon</b> (worth 3). The dice come from your browser's secure random generator, the same for both players; the doubles count under the board keeps everyone honest.</p>
+    </details>
+  </section>
+
+  <section id="game">
+    <div class="topbar">
+      <div class="opp">
+        <div class="face" id="oppFace">🐶</div>
+        <div>
+          <div class="who" id="oppName">Opponent</div>
+          <div class="bubble" id="bubble">…</div>
+        </div>
+      </div>
+      <div class="topbtns">
+        <button class="btn ghost" id="resignBtn" title="Give up this game (counts as a loss)">🏳 Resign</button>
+        <button class="btn ghost" id="menuBtn">↩ Opponents</button>
+      </div>
+    </div>
+    <div class="tip" id="tip">
+      <span class="phone">📱</span><span>Turn your phone sideways for a <b>bigger board</b>.</span>
+      <button class="btn" id="tipOk">Got it</button>
+    </div>
+    <div class="boardwrap"><div class="invite" id="invite">
+      <div class="inv-title">📨 Invite your friend</div>
+      <div>Send them this link. The game starts the moment they open it.</div>
+      <input id="invLink" readonly aria-label="Invite link">
+      <button class="btn" id="shareBtn">📤 Share link</button>
+      <div class="small">Keep this page open while you wait.</div>
+    </div><svg id="board" viewBox="0 0 908 668" aria-label="Backgammon board"></svg></div>
+    <div class="pips"><span id="pipYou"></span><span id="pipOpp"></span></div>
+    <div class="status" id="status"></div>
+    <div class="hintrow"><button class="btn ghost" id="hintBtn">💡 Hint<span class="long">: show me a good move</span></button></div>
+    <div class="controls">
+      <button class="btn" id="rollBtn">🎲 Roll</button>
+      <button class="btn ghost" id="undoBtn">↶ Undo</button>
+      <button class="btn salmon" id="doneBtn">✔ End turn</button>
+      <button class="btn ghost" id="turnBtn" title="Turn the board">↻</button>
+      <button class="btn ghost" id="muteBtn" title="Sound on/off">🔊</button>
+    </div>
+    <div class="emotes" id="emotes" aria-label="Send a reaction"><button class="talk" id="chatBtn">💬 Trash talk</button><button>👏</button><button>😂</button><button>😱</button><button>🔥</button><button>😤</button><button>🙏</button><button>🐟</button><button>👋</button></div>
+  </section>
+</div>
+
+<div class="sheet" id="chat" aria-label="Trash talk">
+  <div class="sheet-box">
+    <div class="sheet-head"><b>💬 Trash talk</b><button class="btn ghost" id="chatClose" aria-label="Close">✕</button></div>
+    <div class="chatlog" id="chatLog"></div>
+    <div class="quick" id="quick"></div>
+    <form class="chatform" id="chatForm"><input id="chatInput" maxlength="140" placeholder="Say something mean (nicely)…" autocomplete="off"><button class="btn" type="submit">Send</button></form>
+  </div>
+</div>
+
+<div class="modal" id="installHelp"><div class="box">
+  <div class="big">📲</div>
+  <h2>Get "your turn" alerts</h2>
+  <p>On iPhone, notifications only work once the game is on your Home Screen:</p>
+  <ol class="steps">
+    <li>Tap the <b>Share</b> button <span class="shareicon">⬆︎</span> at the bottom of Safari.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    <li>Open <b>Gammon Salmon</b> 🐟 from your Home Screen and tap <b>🔔 Tell me when it's my turn</b>.</li>
+  </ol>
+  <p class="small">Your games come with you.</p>
+  <div class="row"><button class="btn" id="installOk">Got it</button></div>
+</div></div>
+
+<div class="modal" id="modal"><div class="box">
+  <div class="big" id="mFace">🏆</div>
+  <h2 id="mTitle">You win!</h2>
+  <div id="mText"></div>
+  <div class="row">
+    <button class="btn" id="againBtn">Rematch</button>
+    <button class="btn ghost" id="pickBtn">Pick opponent</button>
+  </div>
+</div></div>
+
+<script src="engine.js"></script>
+<script src="net.js"></script>
+<script src="fx.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
