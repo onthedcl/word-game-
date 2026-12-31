@@ -1,7 +1,11 @@
 // dpiyf.com: serves the game's files with HTTPS only, sends www.dpiyf.com to dpiyf.com, and adds
 // security headers to every response.
+import { CastleRoom, handleCastleSocket } from './castle';
+export { CastleRoom };
+
 interface Env {
   ASSETS: Fetcher;
+  CASTLE: DurableObjectNamespace;
 }
 
 const API = 'https://word-game-leaderboard.danlagstein.workers.dev';
@@ -56,6 +60,8 @@ export default {
         },
       });
     }
+    // Castle's Gammon Salmon online games (a WebSocket per player, one room per game).
+    if (url.pathname.startsWith('/castle/ws/')) return handleCastleSocket(req, url, env.CASTLE);
     // Sign-in pages come from Firebase as they are (they set their own headers).
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
       return fetch(new Request(`${AUTH_HOST}${url.pathname}${url.search}`, req));
@@ -63,6 +69,11 @@ export default {
     const res = await env.ASSETS.fetch(req);
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+    // The backgammon page talks to its own game server over a WebSocket (named in full: some
+    // browsers don't count wss:// as 'self').
+    if (url.pathname.startsWith('/castle')) {
+      out.headers.set('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'].replace("connect-src 'self'", `connect-src 'self' wss://${url.host}`));
+    }
     // Built files have a fingerprint in their name, so they can be cached for good; the page
     // itself is always checked, so a new version reaches players right away.
     if (url.pathname.startsWith('/assets/')) out.headers.set('Cache-Control', 'public, max-age=31536000, immutable');

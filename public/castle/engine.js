@@ -395,5 +395,5 @@
 
   const api = { initial, clone, flip, key, legalPlays, stepTarget, applyStep, pips, winner, winKind, evaluate, evalToMove, STRATEGIES, chooseBotPlay, ROLLS, setNet, netValue, netOnePly };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.Gammon = api;
+  else (root || globalThis).Gammon = api;
 })(this);

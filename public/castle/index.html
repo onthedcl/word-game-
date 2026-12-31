@@ -183,6 +183,33 @@
     body.playing .controls .btn { padding: 7px 9px; font-size: .85rem; }
     body.playing #turnBtn, body.playing #muteBtn { padding: 7px 8px; }
   }
+  .friendbox { background: #fff; border: 4px solid var(--wood); border-radius: 18px; padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 6px 0 var(--wood); text-align: center; }
+  .friendbox.invited { background: var(--sun); animation: rollPulse 1.6s infinite; }
+  .fb-title { font-size: 1.3rem; font-weight: 700; }
+  .fb-text { margin: 4px 0 10px; font-size: .95rem; }
+  .fb-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .fb-row input, .invite input { font: inherit; font-size: 1rem; padding: 9px 12px; border: 3px solid var(--wood); border-radius: 12px; background: #fffdf2; color: var(--ink); min-width: 0; }
+  .fb-row input { width: 180px; } .fb-row input.need { border-color: #c4473a; box-shadow: 0 0 0 3px rgba(196,71,58,.3); }
+  .boardwrap { position: relative; }
+  .invite { display: none; position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92%, 380px);
+    background: #fff; border: 4px solid var(--wood); border-radius: 18px; padding: 14px; text-align: center; box-shadow: 0 8px 0 var(--wood); }
+  .invite.show { display: flex; flex-direction: column; gap: 8px; }
+  .inv-title { font-size: 1.2rem; font-weight: 700; }
+  .invite input { width: 100%; font-size: .85rem; text-align: center; }
+  .invite .small { font-size: .8rem; opacity: .7; }
+  .emotes { display: none; justify-content: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  body.online .emotes { display: flex; }
+  .emotes button { font-size: 1.25rem; background: #fff8d6; border: 2px solid var(--wood); border-radius: 10px; padding: 2px 7px; cursor: pointer; }
+  .emotes button:active { transform: scale(.9); }
+  @media (max-height: 520px) and (min-width: 560px) {
+    body.playing.online #game { grid-template-rows: auto auto auto auto 1fr; grid-template-areas: "board top" "board status" "board hint" "board controls" "board emotes"; }
+    body.playing .emotes { grid-area: emotes; gap: 3px; } body.playing .emotes button { font-size: 1rem; padding: 1px 4px; }
+    body.playing #hintBtn .long { display: none; }
+    body.playing .emotes button:nth-child(n+5) { display: none; } body.playing .emotes { flex-wrap: nowrap; justify-content: space-between; margin-top: 6px; }
+    body.playing.online .controls { gap: 5px; margin-top: 5px; } body.playing.online .controls .btn { padding: 4px 8px; font-size: .85rem; }
+    body.playing.online .status { margin-top: 4px; font-size: .8rem; }
+    body.playing.online .topbar { gap: 4px; } body.playing.online .opp .face { font-size: 1.3rem; }
+  }
   .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
 </style>
 </head>
@@ -195,6 +222,14 @@
   </header>
 
   <section id="menu">
+    <div class="friendbox" id="friendBox">
+      <div class="fb-title" id="fbTitle">👫 Play a friend online</div>
+      <div class="fb-text" id="fbText">Get a link to text a friend. You'll play each other live, on any phone or computer.</div>
+      <div class="fb-row">
+        <input id="myName" maxlength="16" placeholder="Your name" autocomplete="nickname" aria-label="Your name">
+        <button class="btn" id="inviteBtn">🔗 Create invite link</button>
+      </div>
+    </div>
     <div class="roster" id="roster"></div>
     <details class="howto" id="howto">
       <summary>🎓 New to backgammon? Start here</summary>
@@ -232,10 +267,16 @@
       <span class="phone">📱</span><span>Turn your phone sideways for a <b>bigger board</b>.</span>
       <button class="btn" id="tipOk">Got it</button>
     </div>
-    <div class="boardwrap"><svg id="board" viewBox="0 0 908 668" aria-label="Backgammon board"></svg></div>
+    <div class="boardwrap"><div class="invite" id="invite">
+      <div class="inv-title">📨 Invite your friend</div>
+      <div>Send them this link. The game starts the moment they open it.</div>
+      <input id="invLink" readonly aria-label="Invite link">
+      <button class="btn" id="shareBtn">📤 Share link</button>
+      <div class="small">Keep this page open while you wait.</div>
+    </div><svg id="board" viewBox="0 0 908 668" aria-label="Backgammon board"></svg></div>
     <div class="pips"><span id="pipYou"></span><span id="pipOpp"></span></div>
     <div class="status" id="status"></div>
-    <div class="hintrow"><button class="btn ghost" id="hintBtn">💡 Hint: show me a good move</button></div>
+    <div class="hintrow"><button class="btn ghost" id="hintBtn">💡 Hint<span class="long">: show me a good move</span></button></div>
     <div class="controls">
       <button class="btn" id="rollBtn">🎲 Roll</button>
       <button class="btn ghost" id="undoBtn">↶ Undo</button>
@@ -243,6 +284,7 @@
       <button class="btn ghost" id="turnBtn" title="Turn the board">↻</button>
       <button class="btn ghost" id="muteBtn" title="Sound on/off">🔊</button>
     </div>
+    <div class="emotes" id="emotes" aria-label="Send a reaction"><button>👏</button><button>😂</button><button>😱</button><button>🔥</button><button>😤</button><button>🙏</button><button>🐟</button><button>👋</button></div>
   </section>
 </div>
 

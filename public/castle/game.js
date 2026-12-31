@@ -211,7 +211,10 @@
       }
       return;
     }
-    if (phase === 'human-roll') { const d = [roll(), roll()]; diceFanfare(d, 'you'); beginHumanTurn(d); }
+    if (phase === 'human-roll') {
+      if (net) { if (!net.pending) { net.pending = true; netSend({ t: 'roll' }); updateButtons(); } return; }
+      const d = [roll(), roll()]; diceFanfare(d, 'you'); beginHumanTurn(d);
+    }
   }
 
   function beginHumanTurn(d) {
@@ -278,7 +281,10 @@
     // keep the checker selected if it can keep moving from its new spot (feels nicer)
     if (m.t !== 0 && nextSteps().some(x => x.f === m.t)) selected = m.t;
     const after = curPos();
-    if (E.winner(after) === 0) { pos = after; prefix = []; endGame(true); return; }
+    if (E.winner(after) === 0) {
+      if (net) { endHumanTurn(); return; }
+      pos = after; prefix = []; endGame(true); return;
+    }
     if (turnComplete()) status('Turn complete. Press End turn (or Undo).');
     else status('Keep going…');
     updateButtons(); render();
@@ -333,6 +339,12 @@
   }
 
   function endHumanTurn() {
+    if (net) {
+      netSend({ t: 'move', moves: prefix.map(m => [m.f, m.t]) });
+      pos = curPos(); prefix = []; selected = null; dice = []; hintArrows = [];
+      phase = 'bot'; status(`Sent! Waiting for ${bot.name}…`); updateButtons(); render();
+      return;
+    }
     pos = curPos(); prefix = []; selected = null; dice = []; hintArrows = [];
     phase = 'bot'; updateButtons(); render();
     later(() => botTurn([roll(), roll()]), 500);
@@ -358,8 +370,9 @@
     }, 60);
   }
 
-  function animateBot(bs, play, i) {
+  function animateBot(bs, play, i, done) {
     if (phase !== 'bot') return;
+    if (done && i >= play.moves.length) { done(); return; }
     if (play.moves.length === 0) {
       status(`${bot.name} can't move.`);
       later(() => toHuman(), 900);
@@ -395,8 +408,8 @@
       botArrows.push([a[0], a[1], z[0], z[1]]);
       botMoveText.push(`${fs === 'bbar' ? 'bar' : fs}→${ts === 'boff' ? 'off' : ts}${r.hit ? ' (hit!)' : ''}`);
       render();
-      if (E.winner(r.s) === 0) { later(() => endGame(false), 500); return; }
-      later(() => animateBot(r.s, play, i + 1), 380);
+      if (!done && E.winner(r.s) === 0) { later(() => endGame(false), 500); return; }
+      later(() => animateBot(r.s, play, i + 1, done), 380);
     };
     requestAnimationFrame(step);
   }
@@ -421,6 +434,7 @@
   function onResign() {
     if (!['human-roll', 'human-move', 'bot'].includes(phase)) return;
     if (!confirm(`Resign this game? It counts as a loss against ${bot.name}.`)) return;
+    if (net) { netSend({ t: 'resign' }); return; }
     gid++; mover = null; busy = false; prefix = []; selected = null; botArrows = [];
     endGame(false, true);
   }
@@ -451,12 +465,13 @@
   }
 
   function updateButtons() {
-    $('rollBtn').disabled = !(phase === 'opening' || phase === 'human-roll') || busy;
+    $('rollBtn').disabled = !(phase === 'opening' || phase === 'human-roll') || busy || !!(net && net.pending);
     $('rollBtn').textContent = phase === 'opening' ? '🎲 Roll for first move' : '🎲 Roll';
     $('undoBtn').disabled = !(phase === 'human-move' && prefix.length > 0);
     $('doneBtn').disabled = !turnComplete();
     document.body.classList.toggle('can-hint', phase === 'human-move' && !turnComplete() && plays.length > 0 && plays[0].moves.length > 0);
     $('resignBtn').disabled = !['human-roll', 'human-move', 'bot'].includes(phase);
+    $('menuBtn').textContent = net ? '↩ Leave' : '↩ Opponents';
   }
 
   // ---------------- Rendering ----------------
@@ -637,11 +652,19 @@
   $('undoBtn').onclick = onUndo;
   $('doneBtn').onclick = onDone;
   $('menuBtn').onclick = () => {
+    if (net) {
+      if (net.st && net.st.phase === 'play' && !confirm('Leave this game? It stays open: you can come back with the same link.')) return;
+      netLeave(); return;
+    }
     if (phase !== 'over' && phase !== 'opening' && !confirm('Leave this game? It will not count.')) return;
     gid++; phase = 'idle'; $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing'); renderRoster();
   };
-  $('againBtn').onclick = () => startGame(bot);
-  $('pickBtn').onclick = () => { gid++; $('modal').style.display = 'none'; phase = 'idle'; $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing'); renderRoster(); };
+  $('againBtn').onclick = () => {
+    if (net) { netSend({ t: 'rematch' }); $('againBtn').disabled = true; $('againBtn').textContent = `Waiting for ${bot.name}…`; return; }
+    startGame(bot);
+  };
+  $('pickBtn').onclick = () => {
+    if (net) { netLeave(); return; } gid++; $('modal').style.display = 'none'; phase = 'idle'; $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing'); renderRoster(); };
   document.addEventListener('keydown', e => {
     if ($('game').style.display !== 'block') return;
     if (e.key === ' ' || e.key === 'r') { if (!$('rollBtn').disabled) { e.preventDefault(); onRoll(); } else if (!$('doneBtn').disabled) { e.preventDefault(); onDone(); } }
@@ -649,7 +672,249 @@
     if (e.key === 'Enter' && !$('doneBtn').disabled) onDone();
   });
 
+  // ---------------- Online games with friends ----------------
+  // The server (dpiyf.com/castle/ws/<CODE>) rolls the dice and checks every move; this page just
+  // shows its state. Your checkers are always yellow on your screen.
+  let net = null;
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randStr = (n, chars) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, x => chars[x % chars.length]).join(''); };
+  const myName = () => { try { return localStorage.getItem('castle-name') || ''; } catch (e) { return ''; } };
+  function tokenFor(code) {
+    const k = 'castle-seat-' + code;
+    try { let t = localStorage.getItem(k); if (!t) { t = randStr(24, 'abcdefghijklmnopqrstuvwxyz0123456789'); localStorage.setItem(k, t); } return t; }
+    catch (e) { return net && net.token || randStr(24, 'abcdefghijklmnopqrstuvwxyz0123456789'); }
+  }
+  const inviteURL = code => `${location.origin}${location.pathname}?g=${code}`;
+  function netSend(m) { if (net && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(m)); else if (net) status('Reconnecting… try again in a moment.'); }
+
+  function netStart(code, name) {
+    try { localStorage.setItem('castle-name', name); } catch (e) {}
+    if (net) netLeave(true);
+    history.replaceState(null, '', `${location.pathname}?g=${code}`);
+    bot = { id: 'friend', face: '🙂', name: 'Your friend', lines: {} };
+    net = { code, name, token: tokenFor(code), ws: null, st: null, game: -1, lastKey: null, animating: false, pending: false, tries: 0, over: -1, rolled: null };
+    gid++; busy = false; lastBotMove = null; openingDice = null; botArrows = []; botMoveText = []; doubles = [0, 0]; mover = null;
+    document.body.classList.add('playing', 'online');
+    later(updateLayoutBits, 0);
+    $('menu').style.display = 'none'; $('game').style.display = 'block'; $('modal').style.display = 'none';
+    $('oppFace').textContent = '⏳'; $('oppName').textContent = 'Connecting…'; $('bubble').textContent = '…';
+    pos = E.initial(); dice = []; plays = []; prefix = []; selected = null; usedDice = [];
+    phase = 'waiting'; status('Connecting to the game…');
+    updateButtons(); render();
+    netConnect();
+  }
+
+  function netConnect() {
+    if (!net) return;
+    const n = net;
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/castle/ws/${n.code}`);
+    n.ws = ws;
+    ws.onopen = () => { n.tries = 0; ws.send(JSON.stringify({ t: 'hello', token: n.token, name: n.name })); };
+    ws.onmessage = e => {
+      if (net !== n) return;
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.t === 'state') { n.pending = false; n.st = m; if (!n.animating) netApply(); }
+      else if (m.t === 'emote') showEmote(m.seat === (n.st && n.st.you), m.e);
+      else if (m.t === 'error') {
+        n.pending = false; status(m.msg); updateButtons();
+        if (m.resync && n.st) { n.st = Object.assign({}, n.st, { seq: -1 }); phase = 'resync'; netApply(); }
+        if (!n.st) { n.dead = true; $('oppName').textContent = 'Game full'; $('oppFace').textContent = '🚫'; }
+      }
+    };
+    ws.onclose = () => {
+      if (net !== n || n.dead) return;
+      n.ws = null;
+      $('bubble').textContent = '📶 Connection lost. Reconnecting…';
+      n.tries++; setTimeout(() => { if (net === n) netConnect(); }, Math.min(8000, 500 * Math.pow(2, n.tries)));
+    };
+  }
+
+  function netLeave(quiet) {
+    const n = net; net = null;
+    if (n && n.ws) { n.dead = true; try { n.ws.close(); } catch (e) {} }
+    history.replaceState(null, '', location.pathname);
+    document.body.classList.remove('online');
+    if (quiet) return;
+    gid++; phase = 'idle'; $('modal').style.display = 'none'; $('invite').classList.remove('show');
+    $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing');
+    $('againBtn').disabled = false; $('againBtn').textContent = 'Rematch'; $('pickBtn').textContent = 'Pick opponent';
+    renderRoster(); renderFriendBox();
+  }
+
+  const mvText = m => `${m.f === 25 ? 'bar' : m.f}→${m.t === 0 ? 'off' : m.t}${m.hit ? ' (hit!)' : ''}`;
+
+  // Bring the screen up to date with the server's latest state.
+  function netApply() {
+    const n = net, st = n && n.st; if (!st) return;
+    const me = st.you, them = 1 - me;
+    const mine = me === 0 ? st.board : E.flip(st.board);
+    const oppName = st.names[them] || 'Waiting for a friend…';
+    bot.name = st.names[them] || 'Your friend';
+    $('oppName').textContent = oppName + (st.phase !== 'waiting' && st.score ? `  ·  ${st.score[me]}–${st.score[them]}` : '');
+    $('oppFace').textContent = st.phase === 'waiting' ? '⏳' : st.online[them] ? '🙂' : '📴';
+    $('invite').classList.toggle('show', st.phase === 'waiting');
+    if (st.phase === 'waiting') {
+      $('invLink').value = inviteURL(n.code);
+      $('bubble').textContent = 'Nobody here yet. Send your friend the link!';
+      phase = 'waiting'; status('Waiting for your friend to open the link…'); updateButtons(); render(); return;
+    }
+    if (!st.online[them]) $('bubble').textContent = `📴 ${bot.name} isn't here right now. They can come back with the same link.`;
+    else if (/^(📴|📶|Nobody|…)/.test($('bubble').textContent)) $('bubble').textContent = `${bot.name} is here. Good luck! 🍀`;
+
+    // A new game (the first, or a rematch): who goes first
+    if (st.game !== n.game) {
+      n.game = st.game; n.lastKey = null; n.over = -1; n.sawRoll = true;
+      n.rolled = st.dice ? JSON.stringify([st.game, st.dice, E.key(st.board)]) : null; // the opening roll gets its own show
+      $('modal').style.display = 'none'; $('againBtn').disabled = false; $('againBtn').textContent = 'Rematch';
+      botArrows = []; botMoveText = []; lastBotMove = null; prefix = []; selected = null;
+      if (st.opening && !st.last && (st.turn !== me || st.dice)) {
+        const [a, c] = me === 0 ? st.opening : [st.opening[1], st.opening[0]];
+        pos = E.initial(); openingDice = [a, c]; dice = [];
+        fx.sound('dice');
+        if (a > c) fx.banner('🟡 You go first!', 'gold'); else fx.banner(`🙂 ${bot.name} goes first`, 'salmon');
+        status(`You rolled ${a}, ${bot.name} rolled ${c}. ${a > c ? 'You go first!' : `${bot.name} goes first.`}`);
+        phase = 'opening-show'; updateButtons(); render();
+        n.animating = true;
+        later(() => { n.animating = false; openingDice = null; netApply(); }, 1500);
+        return;
+      }
+      pos = mine;
+    }
+
+    // Replay the friend's last turn, checker by checker
+    const L = st.last;
+    const lkey = L ? JSON.stringify([st.game, L]) : null;
+    if (L && L.seat === them && lkey !== n.lastKey) {
+      n.lastKey = lkey;
+      // only animate it if it starts from the position on screen
+      let s = E.flip(pos), ok = true;
+      for (const m of L.moves) { try { s = E.applyStep(s, m.f, m.t).s; } catch (e) { ok = false; break; } }
+      if (ok && L.moves.length && E.key(s) === E.key(E.flip(mine))) {
+        phase = 'bot'; dice = L.dice.slice(); usedDice = []; botArrows = []; botMoveText = [];
+        if (!n.sawRoll) diceFanfare(L.dice, 'bot'); // we never saw them roll (it came with the move)
+        n.sawRoll = false;
+        status(`${bot.name} rolled ${L.dice[0]}-${L.dice[1]}…`);
+        render();
+        n.animating = true;
+        later(() => animateBot(E.flip(pos), { moves: L.moves }, 0, () => {
+          n.animating = false; pos = mine; netApply();
+        }), 500);
+        return;
+      }
+      botArrows = []; botMoveText = L.moves.map(mvText);
+      if (!L.moves.length) botMoveText = [];
+    }
+    pos = mine;
+    doubles = me === 0 ? st.doubles.slice() : [st.doubles[1], st.doubles[0]];
+
+    if (st.phase === 'over') {
+      if (n.over !== st.game) { n.over = st.game; netGameOver(st); }
+      else if (st.rematch[them] && !st.rematch[me]) $('mText').querySelector('.rm') && ($('mText').querySelector('.rm').textContent = `${bot.name} wants a rematch!`);
+      phase = 'over'; updateButtons(); render(); return;
+    }
+
+    if (st.turn === me) {
+      if (!st.dice) {
+        if (phase !== 'human-roll') {
+          dice = [];
+          const lastMove = L && L.seat === them;
+          if (lastMove && !L.moves.length) status(`${bot.name} rolled ${L.dice[0]}-${L.dice[1]} and can't move. Your turn, roll!`);
+          else if (lastMove) status(`${bot.name} played ${L.dice[0]}-${L.dice[1]}: ${L.moves.map(mvText).join(', ')}. Your turn, roll!`);
+          else status('Your turn. Roll!');
+          phase = 'human-roll'; fx.sound('turn');
+        }
+      } else if (phase !== 'human-move') {
+        const first = !L && st.opening && (me === 0 ? st.opening[0] > st.opening[1] : st.opening[1] > st.opening[0]);
+        if (!first) diceFanfare(st.dice, 'you');
+        beginHumanTurn(st.dice);
+        if (st.dice[0] === st.dice[1]) doubles[0]--; // the server already counted it
+      }
+    } else {
+      // the friend's turn
+      if (L && L.seat === me && !L.moves.length && phase !== 'bot-wait') {
+        fx.sound('dice');
+        status(`You rolled ${L.dice[0]}-${L.dice[1]}: no legal moves. ${bot.name}'s turn.`);
+        dice = L.dice.slice(); phase = 'bot-wait';
+      } else if (st.dice) {
+        const rk = JSON.stringify([st.game, st.dice, E.key(st.board)]);
+        if (n.rolled !== rk) { n.rolled = rk; diceFanfare(st.dice, 'bot'); }
+        n.sawRoll = true;
+        dice = st.dice.slice(); usedDice = [];
+        status(`${bot.name} rolled ${st.dice[0]}-${st.dice[1]} and is thinking…`);
+      } else if (!['bot', 'bot-wait'].includes(phase) || !/Waiting|no legal/.test($('status').textContent)) {
+        dice = []; phase = 'bot';
+        status(`Waiting for ${bot.name} to roll…`);
+      }
+      phase = 'bot';
+    }
+    updateButtons(); render();
+  }
+
+  function netGameOver(st) {
+    const me = st.you, won = st.winner === me, kind = st.kind;
+    const label = ['', 'a single game', 'a GAMMON', 'a BACKGAMMON'][kind];
+    if (won) {
+      fx.sound('win');
+      fx.banner(st.resigned ? `🏳 ${bot.name} resigned!` : kind === 3 ? '🐟 BACKGAMMON!!! 🐟' : kind === 2 ? '🎉 GAMMON! 🎉' : '🏆 VICTORY! 🏆', 'huge');
+      fx.confetti(kind > 1); setTimeout(() => fx.confetti(false), 900);
+    } else {
+      fx.sound('lose');
+      fx.banner(st.resigned ? '🏳 You resigned' : kind > 1 ? `🙂 ${bot.name} gets ${label}!` : `🙂 ${bot.name} wins`, 'huge salmon');
+    }
+    $('mFace').textContent = won ? '🏆' : '🙂';
+    $('mTitle').textContent = won ? 'You win!' : st.resigned ? 'You resigned' : `${bot.name} wins`;
+    $('mText').innerHTML = '';
+    const p1 = document.createElement('div');
+    p1.textContent = won
+      ? (st.resigned ? `${bot.name} resigned. You get 1 point.` : `You beat ${bot.name} with ${label} (${kind} point${kind > 1 ? 's' : ''}).`)
+      : (st.resigned ? `${bot.name} gets 1 point.` : `${bot.name} took ${label} (${kind} point${kind > 1 ? 's' : ''}).`);
+    const p2 = document.createElement('div'); p2.style.marginTop = '10px';
+    p2.innerHTML = `<b>Score:</b> You ${st.score[me]} – ${st.score[1 - me]} `; p2.appendChild(document.createTextNode(bot.name));
+    const p3 = document.createElement('div'); p3.className = 'rm'; p3.style.marginTop = '10px'; p3.style.fontWeight = '700';
+    if (st.rematch[1 - me]) p3.textContent = `${bot.name} wants a rematch!`;
+    $('mText').append(p1, p2, p3);
+    $('againBtn').textContent = 'Rematch'; $('againBtn').disabled = false; $('pickBtn').textContent = 'Leave';
+    later(() => { $('modal').style.display = 'flex'; }, won ? 2200 : 1600);
+  }
+
+  function showEmote(fromMe, e) {
+    const [x, y] = fromMe ? [innerWidth / 2, innerHeight * 0.75] : [innerWidth / 2, innerHeight * 0.22];
+    fx.pop(x, y, e, 'pow');
+    if (!fromMe) { $('bubble').textContent = e; $('bubble').classList.remove('talk'); void $('bubble').offsetWidth; $('bubble').classList.add('talk'); fx.sound('clack'); }
+  }
+
+  // The "Play a friend" box on the menu
+  function renderFriendBox() {
+    const code = new URLSearchParams(location.search).get('g');
+    const invited = code && /^[A-HJ-NP-Z2-9]{6}$/i.test(code);
+    $('fbTitle').textContent = invited ? "🎲 You've been invited to a game!" : '👫 Play a friend online';
+    $('fbText').textContent = invited ? 'Type your name and jump in.' : "Get a link to text a friend. You'll play each other live, on any phone or computer.";
+    $('inviteBtn').textContent = invited ? '▶ Join the game' : '🔗 Create invite link';
+    $('friendBox').classList.toggle('invited', !!invited);
+    if (!$('myName').value) $('myName').value = myName();
+  }
+  $('inviteBtn').onclick = () => {
+    const name = $('myName').value.trim().slice(0, 16);
+    if (!name) { $('myName').focus(); $('myName').classList.add('need'); return; }
+    const q = new URLSearchParams(location.search).get('g');
+    const code = q && /^[A-HJ-NP-Z2-9]{6}$/i.test(q) ? q.toUpperCase() : randStr(6, CODE_CHARS);
+    netStart(code, name);
+  };
+  $('myName').addEventListener('keydown', e => { if (e.key === 'Enter') $('inviteBtn').click(); });
+  $('shareBtn').onclick = async () => {
+    const url = $('invLink').value, text = `${myName() || 'Your friend'} challenges you to backgammon! 🐟`;
+    if (navigator.share) { try { await navigator.share({ title: "Castle's Gammon Salmon", text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); $('shareBtn').textContent = '✅ Copied!'; setTimeout(() => { $('shareBtn').textContent = '📤 Share link'; }, 1800); }
+    catch (e) { $('invLink').select(); }
+  };
+  $('invLink').onclick = () => $('invLink').select();
+  document.querySelectorAll('#emotes button').forEach(b => { b.onclick = () => netSend({ t: 'emote', e: b.textContent.trim() }); });
+
   // tiny hook for automated tests
   window.__castle = { steps: () => (phase === 'human-move' ? nextSteps() : []), phase: () => phase };
-  renderRoster();
+  renderRoster(); renderFriendBox();
+  // Opened an invite link with a name already saved: straight into the game
+  { const q = new URLSearchParams(location.search).get('g');
+    if (q && /^[A-HJ-NP-Z2-9]{6}$/i.test(q) && myName()) netStart(q.toUpperCase(), myName());
+    else if (q) $('friendBox').scrollIntoView({ block: 'center' }); }
 })();
