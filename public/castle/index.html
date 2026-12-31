@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Castle's Gammon Salmon</title>
+<link rel="manifest" id="manifestLink" href="app.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gammon Salmon">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffd400">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
 <style>
   /* Fredoka (SIL Open Font License), hosted here */
@@ -210,6 +217,33 @@
     body.playing.online .status { margin-top: 4px; font-size: .8rem; }
     body.playing.online .topbar { gap: 4px; } body.playing.online .opp .face { font-size: 1.3rem; }
   }
+  .mygames { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+  .mygames:empty { display: none; }
+  .mygames h3 { margin: 4px 0 0; font-size: 1.05rem; }
+  .gamerow { display: flex; align-items: center; gap: 10px; background: var(--butter); border: 3px solid var(--wood); border-radius: 14px; padding: 8px 12px; cursor: pointer; font: inherit; color: var(--ink); text-align: left; width: 100%; }
+  .gamerow.mine { background: var(--sun); box-shadow: 0 0 0 3px rgba(255,212,0,.5); }
+  .gamerow .gr-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gamerow .gr-st { font-size: .85rem; white-space: nowrap; }
+  .pushbtn { margin-top: 12px; font-size: .95rem; padding: 7px 14px; }
+  .pushbtn.on { opacity: .75; }
+  .emotes .talk { font-size: .95rem; font-weight: 700; padding: 3px 10px; background: var(--sun); }
+  .sheet { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(60,40,0,.35); align-items: flex-end; justify-content: center; }
+  .sheet.show { display: flex; }
+  .sheet-box { background: var(--butter); border: 4px solid var(--wood); border-bottom: 0; border-radius: 20px 20px 0 0; width: min(100%, 520px); max-height: 80svh; display: flex; flex-direction: column; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.15rem; }
+  .sheet-head .btn { padding: 3px 10px; }
+  .chatlog { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 60px; max-height: 32svh; }
+  .chatlog:empty::before { content: 'No trash talk yet. Get it started!'; opacity: .6; font-size: .9rem; }
+  .chatlog .msg { max-width: 80%; padding: 6px 10px; border-radius: 14px; background: #fff; border: 2px solid var(--wood); align-self: flex-start; overflow-wrap: anywhere; }
+  .chatlog .msg.me { align-self: flex-end; background: var(--sun); }
+  .quick { display: flex; flex-wrap: wrap; gap: 5px; }
+  .quick button { font: inherit; font-size: .85rem; background: #fff; border: 2px solid var(--wood); border-radius: 999px; padding: 4px 10px; cursor: pointer; color: var(--ink); }
+  .chatform { display: flex; gap: 6px; }
+  .chatform input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 8px 12px; border: 3px solid var(--wood); border-radius: 12px; background: #fff; }
+  .chatform .btn { padding: 7px 14px; }
+  .bubble.chat { background: var(--sun); }
+  .steps { text-align: left; padding-left: 1.3em; } .steps li { margin: 6px 0; }
+  .shareicon { display: inline-block; border: 2px solid currentColor; border-radius: 5px; padding: 0 4px; font-size: .9em; }
   .back { display: inline-block; margin-bottom: 6px; font-size: .95rem; color: var(--ink); opacity: .7; text-decoration: none; }
 </style>
 </head>
@@ -224,11 +258,13 @@
   <section id="menu">
     <div class="friendbox" id="friendBox">
       <div class="fb-title" id="fbTitle">👫 Play a friend online</div>
-      <div class="fb-text" id="fbText">Get a link to text a friend. You'll play each other live, on any phone or computer.</div>
+      <div class="fb-text" id="fbText">Get a link to text a friend. Play live, or a move at a time: no need to sit and wait.</div>
       <div class="fb-row">
         <input id="myName" maxlength="16" placeholder="Your name" autocomplete="nickname" aria-label="Your name">
         <button class="btn" id="inviteBtn">🔗 Create invite link</button>
       </div>
+      <div class="mygames" id="myGames"></div>
+      <button class="btn ghost pushbtn" id="pushBtn">🔔 Tell me when it's my turn</button>
     </div>
     <div class="roster" id="roster"></div>
     <details class="howto" id="howto">
@@ -284,9 +320,31 @@
       <button class="btn ghost" id="turnBtn" title="Turn the board">↻</button>
       <button class="btn ghost" id="muteBtn" title="Sound on/off">🔊</button>
     </div>
-    <div class="emotes" id="emotes" aria-label="Send a reaction"><button>👏</button><button>😂</button><button>😱</button><button>🔥</button><button>😤</button><button>🙏</button><button>🐟</button><button>👋</button></div>
+    <div class="emotes" id="emotes" aria-label="Send a reaction"><button class="talk" id="chatBtn">💬 Trash talk</button><button>👏</button><button>😂</button><button>😱</button><button>🔥</button><button>😤</button><button>🙏</button><button>🐟</button><button>👋</button></div>
   </section>
 </div>
+
+<div class="sheet" id="chat" aria-label="Trash talk">
+  <div class="sheet-box">
+    <div class="sheet-head"><b>💬 Trash talk</b><button class="btn ghost" id="chatClose" aria-label="Close">✕</button></div>
+    <div class="chatlog" id="chatLog"></div>
+    <div class="quick" id="quick"></div>
+    <form class="chatform" id="chatForm"><input id="chatInput" maxlength="140" placeholder="Say something mean (nicely)…" autocomplete="off"><button class="btn" type="submit">Send</button></form>
+  </div>
+</div>
+
+<div class="modal" id="installHelp"><div class="box">
+  <div class="big">📲</div>
+  <h2>Get "your turn" alerts</h2>
+  <p>On iPhone, notifications only work once the game is on your Home Screen:</p>
+  <ol class="steps">
+    <li>Tap the <b>Share</b> button <span class="shareicon">⬆︎</span> at the bottom of Safari.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    <li>Open <b>Gammon Salmon</b> 🐟 from your Home Screen and tap <b>🔔 Tell me when it's my turn</b>.</li>
+  </ol>
+  <p class="small">Your games come with you.</p>
+  <div class="row"><button class="btn" id="installOk">Got it</button></div>
+</div></div>
 
 <div class="modal" id="modal"><div class="box">
   <div class="big" id="mFace">🏆</div>

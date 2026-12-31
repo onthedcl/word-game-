@@ -1,6 +1,6 @@
 // dpiyf.com: serves the game's files with HTTPS only, sends www.dpiyf.com to dpiyf.com, and adds
 // security headers to every response.
-import { CastleRoom, handleCastleSocket } from './castle';
+import { CastleRoom, handleCastle } from './castle';
 export { CastleRoom };
 
 interface Env {
@@ -61,7 +61,10 @@ export default {
       });
     }
     // Castle's Gammon Salmon online games (a WebSocket per player, one room per game).
-    if (url.pathname.startsWith('/castle/ws/')) return handleCastleSocket(req, url, env.CASTLE);
+    if (url.pathname.startsWith('/castle/')) {
+      const r = await handleCastle(req, url, env.CASTLE);
+      if (r) return r;
+    }
     // Sign-in pages come from Firebase as they are (they set their own headers).
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
       return fetch(new Request(`${AUTH_HOST}${url.pathname}${url.search}`, req));

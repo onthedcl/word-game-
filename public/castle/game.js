@@ -342,7 +342,9 @@
     if (net) {
       netSend({ t: 'move', moves: prefix.map(m => [m.f, m.t]) });
       pos = curPos(); prefix = []; selected = null; dice = []; hintArrows = [];
-      phase = 'bot'; status(`Sent! Waiting for ${bot.name}…`); updateButtons(); render();
+      phase = 'bot';
+      status(pushOn() ? `Move sent! 📨 You can close the game: we'll ping you when ${bot.name} has played.` : `Move sent! Waiting for ${bot.name}… (tap 🔔 on the menu to get pinged instead of waiting)`);
+      updateButtons(); render();
       return;
     }
     pos = curPos(); prefix = []; selected = null; dice = []; hintArrows = [];
@@ -471,7 +473,7 @@
     $('doneBtn').disabled = !turnComplete();
     document.body.classList.toggle('can-hint', phase === 'human-move' && !turnComplete() && plays.length > 0 && plays[0].moves.length > 0);
     $('resignBtn').disabled = !['human-roll', 'human-move', 'bot'].includes(phase);
-    $('menuBtn').textContent = net ? '↩ Leave' : '↩ Opponents';
+    $('menuBtn').textContent = net ? '↩ Menu' : '↩ Opponents';
   }
 
   // ---------------- Rendering ----------------
@@ -652,10 +654,7 @@
   $('undoBtn').onclick = onUndo;
   $('doneBtn').onclick = onDone;
   $('menuBtn').onclick = () => {
-    if (net) {
-      if (net.st && net.st.phase === 'play' && !confirm('Leave this game? It stays open: you can come back with the same link.')) return;
-      netLeave(); return;
-    }
+    if (net) { netLeave(); return; }
     if (phase !== 'over' && phase !== 'opening' && !confirm('Leave this game? It will not count.')) return;
     gid++; phase = 'idle'; $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing'); renderRoster();
   };
@@ -667,6 +666,7 @@
     if (net) { netLeave(); return; } gid++; $('modal').style.display = 'none'; phase = 'idle'; $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing'); renderRoster(); };
   document.addEventListener('keydown', e => {
     if ($('game').style.display !== 'block') return;
+    if (e.target && e.target.closest && e.target.closest('input, textarea, .sheet')) return;
     if (e.key === ' ' || e.key === 'r') { if (!$('rollBtn').disabled) { e.preventDefault(); onRoll(); } else if (!$('doneBtn').disabled) { e.preventDefault(); onDone(); } }
     if (e.key === 'z' || e.key === 'Backspace') onUndo();
     if (e.key === 'Enter' && !$('doneBtn').disabled) onDone();
@@ -679,10 +679,30 @@
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const randStr = (n, chars) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, x => chars[x % chars.length]).join(''); };
   const myName = () => { try { return localStorage.getItem('castle-name') || ''; } catch (e) { return ''; } };
+  // One private key per player (it's how the server knows you, across all your games and devices).
+  const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let memKey = null;
+  function playerKey() {
+    try {
+      let k = localStorage.getItem('castle-player');
+      if (!k) { k = randStr(24, KEY_CHARS); localStorage.setItem('castle-player', k); }
+      return k;
+    } catch (e) { return memKey || (memKey = randStr(24, KEY_CHARS)); }
+  }
+  // games from before player keys had their own key each
   function tokenFor(code) {
-    const k = 'castle-seat-' + code;
-    try { let t = localStorage.getItem(k); if (!t) { t = randStr(24, 'abcdefghijklmnopqrstuvwxyz0123456789'); localStorage.setItem(k, t); } return t; }
-    catch (e) { return net && net.token || randStr(24, 'abcdefghijklmnopqrstuvwxyz0123456789'); }
+    try { const t = localStorage.getItem('castle-seat-' + code); if (t) return t; } catch (e) {}
+    return playerKey();
+  }
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  // The Home Screen app on iPhone has its own storage, so the key travels in its start address.
+  { const q = new URLSearchParams(location.search), pk = q.get('p');
+    if (pk && /^[a-z0-9]{16,64}$/.test(pk)) {
+      try { if (!localStorage.getItem('castle-player') || standalone) localStorage.setItem('castle-player', pk); } catch (e) {}
+      q.delete('p'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+    }
+    const ml = document.getElementById('manifestLink'); if (ml) ml.href = 'app.webmanifest?p=' + playerKey();
   }
   const inviteURL = code => `${location.origin}${location.pathname}?g=${code}`;
   function netSend(m) { if (net && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(m)); else if (net) status('Reconnecting… try again in a moment.'); }
@@ -709,12 +729,13 @@
     const n = net;
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/castle/ws/${n.code}`);
     n.ws = ws;
-    ws.onopen = () => { n.tries = 0; ws.send(JSON.stringify({ t: 'hello', token: n.token, name: n.name })); };
+    ws.onopen = () => { n.tries = 0; ws.send(JSON.stringify({ t: 'hello', token: n.token, name: n.name, hidden: document.hidden })); };
     ws.onmessage = e => {
       if (net !== n) return;
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.t === 'state') { n.pending = false; n.st = m; if (!n.animating) netApply(); }
       else if (m.t === 'emote') showEmote(m.seat === (n.st && n.st.you), m.e);
+      else if (m.t === 'chat') gotChat(m.seat === (n.st && n.st.you), m.text);
       else if (m.t === 'error') {
         n.pending = false; status(m.msg); updateButtons();
         if (m.resync && n.st) { n.st = Object.assign({}, n.st, { seq: -1 }); phase = 'resync'; netApply(); }
@@ -725,7 +746,8 @@
       if (net !== n || n.dead) return;
       n.ws = null;
       $('bubble').textContent = '📶 Connection lost. Reconnecting…';
-      n.tries++; setTimeout(() => { if (net === n) netConnect(); }, Math.min(8000, 500 * Math.pow(2, n.tries)));
+      n.tries++;
+      if (!document.hidden) n.retry = setTimeout(() => { if (net === n && !n.ws) netConnect(); }, Math.min(8000, 500 * Math.pow(2, n.tries)));
     };
   }
 
@@ -738,7 +760,7 @@
     gid++; phase = 'idle'; $('modal').style.display = 'none'; $('invite').classList.remove('show');
     $('game').style.display = 'none'; $('menu').style.display = 'block'; document.body.classList.remove('playing');
     $('againBtn').disabled = false; $('againBtn').textContent = 'Rematch'; $('pickBtn').textContent = 'Pick opponent';
-    renderRoster(); renderFriendBox();
+    renderRoster(); renderFriendBox(); loadGames();
   }
 
   const mvText = m => `${m.f === 25 ? 'bar' : m.f}→${m.t === 0 ? 'off' : m.t}${m.hit ? ' (hit!)' : ''}`;
@@ -749,6 +771,7 @@
     const me = st.you, them = 1 - me;
     const mine = me === 0 ? st.board : E.flip(st.board);
     const oppName = st.names[them] || 'Waiting for a friend…';
+    renderChat(st);
     bot.name = st.names[them] || 'Your friend';
     $('oppName').textContent = oppName + (st.phase !== 'waiting' && st.score ? `  ·  ${st.score[me]}–${st.score[them]}` : '');
     $('oppFace').textContent = st.phase === 'waiting' ? '⏳' : st.online[them] ? '🙂' : '📴';
@@ -756,9 +779,11 @@
     if (st.phase === 'waiting') {
       $('invLink').value = inviteURL(n.code);
       $('bubble').textContent = 'Nobody here yet. Send your friend the link!';
-      phase = 'waiting'; status('Waiting for your friend to open the link…'); updateButtons(); render(); return;
+      phase = 'waiting';
+      status(pushOn() ? "Waiting for your friend… You can close the game: we'll ping you when they join." : 'Waiting for your friend to open the link…');
+      updateButtons(); render(); return;
     }
-    if (!st.online[them]) $('bubble').textContent = `📴 ${bot.name} isn't here right now. They can come back with the same link.`;
+    if (!st.online[them]) $('bubble').textContent = `📴 ${bot.name} isn't here right now. Make your move: it'll be waiting for them.`;
     else if (/^(📴|📶|Nobody|…)/.test($('bubble').textContent)) $('bubble').textContent = `${bot.name} is here. Good luck! 🍀`;
 
     // A new game (the first, or a rematch): who goes first
@@ -841,9 +866,9 @@
         n.sawRoll = true;
         dice = st.dice.slice(); usedDice = [];
         status(`${bot.name} rolled ${st.dice[0]}-${st.dice[1]} and is thinking…`);
-      } else if (!['bot', 'bot-wait'].includes(phase) || !/Waiting|no legal/.test($('status').textContent)) {
+      } else if (!['bot', 'bot-wait'].includes(phase) || !/Waiting|no legal|Move sent/.test($('status').textContent)) {
         dice = []; phase = 'bot';
-        status(`Waiting for ${bot.name} to roll…`);
+        status(pushOn() ? `${bot.name}'s turn. We'll ping you when it's yours.` : `Waiting for ${bot.name} to roll…`);
       }
       phase = 'bot';
     }
@@ -883,12 +908,135 @@
     if (!fromMe) { $('bubble').textContent = e; $('bubble').classList.remove('talk'); void $('bubble').offsetWidth; $('bubble').classList.add('talk'); fx.sound('clack'); }
   }
 
+  // ---------------- Trash talk ----------------
+  const QUICK = ['Is that your best move? 🐟', 'Obii plays better than that 🐶', 'Enjoy the bar! 🍹', 'Swim faster, little salmon',
+    'Lucky roll. VERY lucky.', "I'm just warming up 🔥", 'Back to the start with you!', 'Did you mean to leave that there?',
+    'Doubles? Of course 😎', 'You call that a move?', 'I can smell a gammon 👃', 'GG… almost 😏'];
+  let unread = 0;
+  $('quick').innerHTML = '';
+  QUICK.forEach(q => { const b = document.createElement('button'); b.type = 'button'; b.textContent = q; b.onclick = () => sendChat(q); $('quick').appendChild(b); });
+  function sendChat(text) { text = String(text || '').trim().slice(0, 140); if (!text) return; netSend({ t: 'chat', text }); $('chatInput').value = ''; }
+  $('chatForm').onsubmit = e => { e.preventDefault(); sendChat($('chatInput').value); };
+  function openChat() { $('chat').classList.add('show'); unread = 0; chatBadge(); const l = $('chatLog'); l.scrollTop = l.scrollHeight; }
+  $('chatBtn').onclick = openChat;
+  $('chatClose').onclick = () => $('chat').classList.remove('show');
+  $('chat').addEventListener('click', e => { if (e.target === $('chat')) $('chat').classList.remove('show'); });
+  function chatBadge() { $('chatBtn').textContent = unread ? `💬 Trash talk (${unread})` : '💬 Trash talk'; }
+  let chatShown = '';
+  function renderChat(st) {
+    const key = JSON.stringify([st.you, st.chat]); if (key === chatShown) return; chatShown = key;
+    const log = $('chatLog'); log.innerHTML = '';
+    for (const c of st.chat || []) {
+      const d = document.createElement('div'); d.className = 'msg' + (c.seat === st.you ? ' me' : '');
+      d.textContent = c.text; log.appendChild(d);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+  function gotChat(fromMe, text) {
+    if (fromMe) return;
+    const b = $('bubble'); b.textContent = `💬 ${text}`; b.classList.add('chat'); b.classList.remove('talk'); void b.offsetWidth; b.classList.add('talk');
+    setTimeout(() => b.classList.remove('chat'), 6000);
+    fx.sound('turn');
+    if (!$('chat').classList.contains('show')) { unread++; chatBadge(); }
+    // in the sideways view the bubble is hidden, so pop it on the board too
+    fx.pop(innerWidth / 2, innerHeight * 0.3, `💬 ${text.length > 40 ? text.slice(0, 38) + '…' : text}`, 'hit');
+  }
+
+  // ---------------- Notifications ("your turn") ----------------
+  const pushOn = () => { try { return localStorage.getItem('castle-push') === '1' && Notification.permission === 'granted'; } catch (e) { return false; } };
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let swReg = null;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js', { scope: './' }).then(r => { swReg = r; if (pushOn()) syncPush(false); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('message', e => {
+      const m = e.data || {}; if (m.t !== 'open' || !m.url) return;
+      const code = new URL(m.url).searchParams.get('g');
+      if (code && (!net || net.code !== code)) netStart(code, myName() || 'Friend');
+    });
+  }
+  function pushLabel() {
+    const b = $('pushBtn');
+    if (pushOn()) { b.textContent = "🔔 Notifications on"; b.classList.add('on'); }
+    else if (isIOS && !standalone) { b.textContent = "🔔 Tell me when it's my turn"; b.classList.remove('on'); }
+    else if (!pushSupported()) { b.style.display = 'none'; }
+    else if (Notification.permission === 'denied') { b.textContent = '🔕 Notifications are blocked in your settings'; b.classList.add('on'); }
+    else { b.textContent = "🔔 Tell me when it's my turn"; b.classList.remove('on'); }
+  }
+  async function syncPush(ask) {
+    if (!pushSupported()) return false;
+    if (ask) { const r = await Notification.requestPermission(); if (r !== 'granted') { pushLabel(); return false; } }
+    else if (Notification.permission !== 'granted') return false;
+    const reg = swReg || await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { key } = await (await fetch('/castle/api/vapid')).json();
+      const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((key.length + 3) % 4)), c => c.charCodeAt(0));
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    }
+    const res = await fetch('/castle/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p: playerKey(), sub: sub.toJSON() }) });
+    if (res.ok) { try { localStorage.setItem('castle-push', '1'); } catch (e) {} }
+    pushLabel();
+    return res.ok;
+  }
+  $('pushBtn').onclick = async () => {
+    if (pushOn()) { fx.banner('🔔 Already on!', 'gold'); return; }
+    if (isIOS && !standalone) {
+      // so the Home Screen app opens as you, whichever address iPhone keeps for it
+      const q = new URLSearchParams(location.search); q.set('p', playerKey());
+      history.replaceState(null, '', location.pathname + '?' + q);
+      $('installHelp').style.display = 'flex'; return;
+    }
+    try {
+      if (await syncPush(true)) { fx.sound('turn'); fx.banner("🔔 We'll ping you!", 'gold'); }
+      else if (Notification.permission === 'denied') alert('Notifications are turned off for this site. You can turn them on in your browser or phone settings.');
+    } catch (e) { alert("Couldn't turn on notifications here. Try again in a moment."); }
+  };
+  // (the address keeps the key while they add the game, so the Home Screen copy opens as them)
+  $('installOk').onclick = () => { $('installHelp').style.display = 'none'; };
+
+  // ---------------- Your games ----------------
+  let gamesTimer = null;
+  async function loadGames() {
+    clearTimeout(gamesTimer);
+    if ($('menu').style.display === 'none') return;
+    try {
+      const r = await fetch('/castle/api/games?p=' + playerKey());
+      if (r.ok) renderGames((await r.json()).games || []);
+    } catch (e) {}
+    gamesTimer = setTimeout(() => { if (!document.hidden) loadGames(); }, 25000);
+  }
+  function renderGames(list) {
+    const box = $('myGames'); box.innerHTML = '';
+    list = list.filter(g => g && g.code).sort((a, b) => (b.yourTurn - a.yourTurn) || (b.updated - a.updated));
+    if (!list.length) return;
+    const h = document.createElement('h3'); h.textContent = '🎲 Your games'; box.appendChild(h);
+    for (const g of list) {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'gamerow' + (g.yourTurn ? ' mine' : '');
+      const name = document.createElement('span'); name.className = 'gr-name'; name.textContent = g.opp ? `vs ${g.opp}` : 'Waiting for your friend';
+      const st = document.createElement('span'); st.className = 'gr-st';
+      st.textContent = g.phase === 'waiting' ? '📨 invite sent' : g.phase === 'over' ? (g.yourTurn ? '🔁 rematch?' : `${g.won ? '🏆' : '🐟'} ${g.score[0]}–${g.score[1]}`)
+        : g.yourTurn ? `👉 Your turn · ${g.score[0]}–${g.score[1]}` : `⏳ Their turn · ${g.score[0]}–${g.score[1]}`;
+      row.append(name, st);
+      row.onclick = () => netStart(g.code, myName() || $('myName').value.trim() || 'Friend');
+      box.appendChild(row);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+    if (net) {
+      if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify({ t: 'vis', hidden: document.hidden }));
+      else if (!document.hidden && !net.ws) { clearTimeout(net.retry); netConnect(); }
+    } else if (!document.hidden) loadGames();
+  });
+  if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+
   // The "Play a friend" box on the menu
   function renderFriendBox() {
     const code = new URLSearchParams(location.search).get('g');
     const invited = code && /^[A-HJ-NP-Z2-9]{6}$/i.test(code);
     $('fbTitle').textContent = invited ? "🎲 You've been invited to a game!" : '👫 Play a friend online';
-    $('fbText').textContent = invited ? 'Type your name and jump in.' : "Get a link to text a friend. You'll play each other live, on any phone or computer.";
+    $('fbText').textContent = invited ? 'Type your name and jump in.' : "Get a link to text a friend. Play live, or a move at a time: no need to sit and wait.";
     $('inviteBtn').textContent = invited ? '▶ Join the game' : '🔗 Create invite link';
     $('friendBox').classList.toggle('invited', !!invited);
     if (!$('myName').value) $('myName').value = myName();
@@ -908,11 +1056,11 @@
     catch (e) { $('invLink').select(); }
   };
   $('invLink').onclick = () => $('invLink').select();
-  document.querySelectorAll('#emotes button').forEach(b => { b.onclick = () => netSend({ t: 'emote', e: b.textContent.trim() }); });
+  document.querySelectorAll('#emotes button:not(.talk)').forEach(b => { b.onclick = () => netSend({ t: 'emote', e: b.textContent.trim() }); });
 
   // tiny hook for automated tests
   window.__castle = { steps: () => (phase === 'human-move' ? nextSteps() : []), phase: () => phase };
-  renderRoster(); renderFriendBox();
+  renderRoster(); renderFriendBox(); pushLabel(); loadGames();
   // Opened an invite link with a name already saved: straight into the game
   { const q = new URLSearchParams(location.search).get('g');
     if (q && /^[A-HJ-NP-Z2-9]{6}$/i.test(q) && myName()) netStart(q.toUpperCase(), myName());
